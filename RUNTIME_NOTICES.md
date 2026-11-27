@@ -33,3 +33,8 @@ artwork, game tables, an NSO, saves or the local generation inputs.
 
 Source, local-input generation instructions and validation are available at
 https://github.com/Rikiar73574/mhgu-compendium .
+
+Charm Sniper's charm probability tables are adapted from the MIT-licensed
+jasmithc/mhgu-rng (translated from apmnnn/mhxx-rng), verified against native MHGU
+1.4 generation. The original copyright and permission notice is retained in
+`licenses/mhgu-rng-MIT.txt`. No saves or owned game data are included.

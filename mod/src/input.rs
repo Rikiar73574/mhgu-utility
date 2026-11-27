@@ -10,6 +10,7 @@ static ORIGINAL:Local<[usize;5]>=Local(UnsafeCell::new([0;5]));
 static POLLS:Local<u32>=Local(UnsafeCell::new(0));
 static READY:core::sync::atomic::AtomicBool=core::sync::atomic::AtomicBool::new(false);
 pub fn ready()->bool{READY.load(core::sync::atomic::Ordering::Relaxed)}
+pub fn sync_passive(){unsafe{(*GATE.0.get()).set_passive(crate::charm_native::is_appraisal());}}
 pub fn open()->bool{unsafe{(*GATE.0.get()).open}}
 pub fn show(){unsafe{(*GATE.0.get()).open=true;}}
 pub fn toggle(){unsafe{let g=&mut *GATE.0.get();if g.open{g.close();}else{g.open=true;}}}
@@ -21,7 +22,7 @@ unsafe fn run(i:usize,s:*mut u8,id:*const u32){unsafe{
  if !ready()||s.is_null()||id.is_null()||ptr::read_unaligned(id)!=0{return;}
  *POLLS.0.get()=(*POLLS.0.get()).wrapping_add(1);
  let b=ptr::read_unaligned(s.add(8).cast::<u32>());
- let gate=&mut *GATE.0.get();let was_capture=gate.capturing();let out=gate.filter(b);
+ sync_passive();let gate=&mut *GATE.0.get();let was_capture=gate.capturing();let out=gate.filter(b);
  ptr::write_unaligned(s.add(8).cast::<u32>(),out);
  // Clear both sticks, high button bits and every action while capturing/draining.
  if was_capture||gate.capturing() {ptr::write_bytes(s.add(12),0,20);}
@@ -40,7 +41,7 @@ static mut HOOKS:[Hook;6]=[const{Hook([0;19])};6];
 static mut NATIVE:[u32;6]=[0;6];
 unsafe extern "C"{#[link_name="forge_hook_create"]fn hook(out:*mut Hook,target:u32,detour:u32,original:*mut u32)->*mut Hook;}
 unsafe fn native(i:usize,object:u32,arg:u32,id:*const u32,out:*mut u8){unsafe{
- let before=*POLLS.0.get();let was_capture=(*GATE.0.get()).capturing();
+ sync_passive();let before=*POLLS.0.get();let was_capture=(*GATE.0.get()).capturing();
  let f:unsafe extern "C" fn(u32,u32,*const u32,*mut u8)=core::mem::transmute(NATIVE[i]);
  f(object,arg,id,out);
  // A partially installed chain must never capture input for a disabled UI.
@@ -52,7 +53,7 @@ unsafe fn native(i:usize,object:u32,arg:u32,id:*const u32,out:*mut u8){unsafe{
   let b=ptr::read_unaligned(out.cast::<u32>());let hi=ptr::read_unaligned(out.add(4).cast::<u32>());
   let raw=crate::control::native_buttons(b,hi);
   let filtered=(*GATE.0.get()).filter(raw);
-  ptr::write_unaligned(out.cast::<u32>(),(b&!8)|if filtered&crate::control::START!=0{8}else{0});
+  ptr::write_unaligned(out.cast::<u32>(),(b&!0x88)|(if filtered&crate::control::START!=0{8}else{0})|(if filtered&crate::control::LEFT!=0{0x80}else{0}));
  }
  if was_capture||(*GATE.0.get()).capturing(){ptr::write_bytes(out,0,0x1a);}
 }}
@@ -65,7 +66,7 @@ unsafe extern "C" fn native_handheld(a:u32,b:u32,c:*const u32,d:*mut u8){unsafe{
 // menu states, with its own repeat masks. Capture after that final update.
 unsafe extern "C" fn processed(object:u32){unsafe{
  let original:unsafe extern "C" fn(u32)=core::mem::transmute(NATIVE[5]);
- let capture=ready()&&(*GATE.0.get()).capturing();original(object);
+ sync_passive();let capture=ready()&&(*GATE.0.get()).capturing();original(object);
  if object!=0&&ready()&&(capture||(*GATE.0.get()).capturing()){
   for off in [0x6b98,0x6bf0]{
    // Keep each mapper's vtable and mapping configuration intact.

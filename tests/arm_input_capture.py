@@ -91,6 +91,37 @@ assert struct.unpack_from('<I',poll())[0]==8
 assert struct.unpack_from('<I',poll())[0]==0
 print('Native input capture passed: all 64 button bits, five styles, sticks, chord/release drain and passive gameplay')
 
+# Valid appraisal scene is passive at every native boundary, including mapped menus.
+manager=HEAP+0xb500;appraisal=HEAP+0xb800;owner=HEAP+0xc000;items=HEAP+0xcc00;gc=HEAP+0xd000
+put(MAIN+0x1899458,manager);put(manager+0x174,appraisal);put(appraisal,MAIN+0x175332c)
+for off,value in[(0x3c,6),(0x44,2),(0x4c,3),(0x84,0)]:put(appraisal+off,value)
+u.mem_write(appraisal+0x154,struct.pack('<f',100.0));put(MAIN+0x188b458,owner);put(owner+0xb08,items);u.mem_write(owner+0xb16,bytes([8]));u.mem_write(items,struct.pack('<8H',355,355,355,355,354,354,354,354));put(MAIN+0x188ca48,gc);u.mem_write(gc+0x20,struct.pack('<4I',12,34,56,78))
+poll();poll(0x88);poll()
+for style in range(5):
+ actual=poll(0x2000,0xffffffff,(123,-234,345,-456),style)
+ assert actual==struct.pack('<IIiiiiH',0x2000,0xffffffff,123,-234,345,-456,0xffff),'appraisal stole native input'
+assert process()==b'\xff'*sum(size for _,size in ranges),'appraisal blocked menu mapper'
+ns['raw']=0;ns['texts'].clear();call(ns['symbols']['forge_onImGuiFreeRender']);assert 'Charm Sniper'in ns['texts'],ns['texts']
+assert any('Appraisal closes in 100.0s'in t for t in ns['texts']),ns['texts']
+assert 'Set Builder'not in ns['texts']
+# Forecasting/rendering must leave the native batch, RNG and timer unchanged.
+protected=[(appraisal,0x180),(owner,0xb20),(items,16),(gc,0x30)]
+before=[bytes(u.mem_read(p,n))for p,n in protected]
+ns['touch']=(100.0,425.0);call(ns['symbols']['forge_onImGuiFreeRender']);ns['touch']=None
+ns['texts'].clear();call(ns['symbols']['forge_onImGuiFreeRender']);assert any('Target in about'in t for t in ns['texts']),ns['texts']
+assert [bytes(u.mem_read(p,n))for p,n in protected]==before,'predictor changed native state'
+# Compact native render targets still contain the whole panel.
+u.mem_write(ns['IO']+8,struct.pack('<ff',640.0,360.0));ns['drawops'].clear();call(ns['symbols']['forge_onImGuiFreeRender'])
+for op,coords,data in ns['drawops']:
+ if op=='ImDrawList_AddRectFilled':assert 0<=coords[0]<=coords[2]<=640 and 0<=coords[1]<=coords[3]<=360,(op,coords)
+u.mem_write(ns['IO']+8,struct.pack('<ff',1440.0,900.0))
+# Unknown appraisal items suppress partial predictions while preserving Appraise.
+u.mem_write(items,struct.pack('<H',357));ns['texts'].clear();call(ns['symbols']['forge_onImGuiFreeRender']);assert any('prediction unavailable'in t for t in ns['texts'])
+assert struct.unpack_from('<I',poll(0x2000))[0]==0x2000
+# A confirmed appraisal closes sniper mode; held Confirm drains until release.
+put(appraisal+0x44,3);assert poll(0x2000)==bytes(26);poll();assert struct.unpack_from('<I',poll(0x2000))[0]==0x2000
+print('Appraisal overlay passed: actual list/timer, all native pad styles and mapper passthrough, close drain')
+
 for failed in range(6):
  env=dict(os.environ,COMPENDIUM_INPUT_FAIL_HOOK=str(failed))
  subprocess.run([sys.executable,__file__],env=env,check=True)

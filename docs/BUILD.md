@@ -90,7 +90,7 @@ with its upstream notice retained. `tests/arm_smoke.py` also contains historical
 UI scenarios; their compiled preview status is separate from live verification.
 
 The shell build runs the Rust control and inventory unit tests and enforces the
-plugin's 9 MiB + 64 KiB individual budget (the dedicated Set Builder adds one loader page). A budget pass does not prove the user's whole
+plugin's 9 MiB + 128 KiB individual budget (Set Builder and Charm Sniper each add one loader page). A budget pass does not prove the user's whole
 plugin combination fits; account for every loaded NRO and loader headroom.
 
 ## Package the mod

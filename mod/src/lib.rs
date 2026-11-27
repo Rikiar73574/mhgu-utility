@@ -1,5 +1,6 @@
 #![no_std]
 #[path="../../compat/mapassist-guard/src/runtime.rs"]mod mapassist_guard;
+mod charm_rng;mod charm_native;mod charm_sniper;
 mod gather;mod gather_map;mod gather_filter;mod gather_menu;mod gather_zones;mod start_menu;
 mod set_workbench;mod set_saved;mod set_focus;mod skill_text;mod set_builder;mod set_skills;mod set_solver;mod set_player;mod set_unlock;mod set_data{include!(concat!(env!("OUT_DIR"),"/set_data.rs"));}
 mod settings;mod storage;mod editor;mod game_ui;mod game_ui_data{include!(concat!(env!("OUT_DIR"),"/game_ui.rs"));}mod quest;mod quest_data {include!(concat!(env!("OUT_DIR"),"/quest_data.rs"));}mod search;mod armor_preview;mod armor;mod armor_data { include!(concat!(env!("OUT_DIR"),"/armor_data.rs")); }mod quick_map;mod inventory;mod wishlist;mod native_hint;mod smithy;mod item;mod item_data { include!(concat!(env!("OUT_DIR"),"/item_data.rs")); }mod ui_art;mod ui_pixels { include!(concat!(env!("OUT_DIR"),"/ui_pixels.rs")); }mod weapon;mod weapon_data { include!(concat!(env!("OUT_DIR"),"/weapon_data.rs")); }mod map_art;mod map_pixels { include!(concat!(env!("OUT_DIR"),"/map_pixels.rs")); }mod layout;mod desktop;mod control;mod input;mod catalog { include!(concat!(env!("OUT_DIR"),"/catalog.rs")); }mod world { include!(concat!(env!("OUT_DIR"),"/world.rs")); }mod context;mod view;
@@ -61,12 +62,13 @@ fn activate(u:&mut Ui){
  let u=unsafe{&mut *UI.0.get()};let mut b=0u32;
  for(i,button)in[Button::A,Button::B,Button::X,Button::Y,Button::StickL,Button::StickR,Button::L,Button::R,Button::ZL,Button::ZR,Button::Plus,Button::Minus,Button::Left,Button::Up,Button::Right,Button::Down].into_iter().enumerate(){if Input::is_button_down(button){b|=1<<i;}}
  let(lx,ly)=Input::get_stick_l();if lx< -0.5{b|=1<<12;}if lx>0.5{b|=1<<14;}if ly>0.5{b|=1<<13;}if ly< -0.5{b|=1<<15;}
- let mut p=b&!u.last;let dt=imgui::get_io().DeltaTime.min(0.1);if b==u.last&&b&0xf000!=0{u.repeat+=dt;if u.repeat>0.4{p|=b&0xf000;u.repeat=0.32;}}else{u.repeat=0.0;}u.last=b;
+ input::sync_passive();let mut p=b&!u.last;let dt=imgui::get_io().DeltaTime.min(0.1);if b==u.last&&b&0xf000!=0{u.repeat+=dt;if u.repeat>0.4{p|=b&0xf000;u.repeat=0.32;}}else{u.repeat=0.0;}u.last=b;
  if Input::is_key_pressed(forge::input::Key::F6){input::toggle();}
  if start_menu::take_open(){input::show();p=0;}
  gather_menu::refresh(dt,input::open()&&!u.was_open);
  gather_map::compendium_gather_request(gather_menu::visible()as u32);
  desktop::mouse_free(input::open());
+ if charm_native::is_appraisal(){u.was_open=false;if input::open(){imgui::set_next_frame_want_capture_mouse(true);imgui::set_next_frame_want_capture_keyboard(false);let click=desktop::pointer(u);charm_sniper::draw(dt,click);}else{charm_sniper::reset();}return;}
  let smith=smithy::frame();if !input::open(){if let Some((node,recipe))=smith{if p&(1<<5)!=0{wishlist::toggle(node,recipe);u.dirty=true;}}if let Some((loc,rank))=context::location(){if gather_menu::visible(){inventory::refresh(dt,false);wishlist::load();view::wish_tracker(loc,rank);}}u.was_open=false;return;}
  inventory::refresh(dt,!u.was_open);
  if let Some((loc,_))=context::location(){wishlist::load();if !u.was_open{p=0;}u.was_open=true;u.current=Some(loc);imgui::set_next_frame_want_capture_mouse(true);imgui::set_next_frame_want_capture_keyboard(true);gather_menu::input(u,p);if input::open(){view::gather_filters(u);}return;}

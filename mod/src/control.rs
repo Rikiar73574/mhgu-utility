@@ -3,10 +3,12 @@ pub const LEFT:u32=1<<12;
 pub struct Gate{pub open:bool,pub passive:bool,combo:bool,drain:bool,pending_start:bool}
 impl Gate{
  pub const fn new()->Self{Self{open:false,passive:false,combo:false,drain:false,pending_start:false}}
+ pub fn set_passive(&mut self,passive:bool){if self.passive==passive{return;}self.passive=passive;if passive{self.drain=false;self.pending_start=false;}else{self.close();}}
  pub fn filter(&mut self,b:u32)->u32{
   let combo=b&(START|LEFT)==START|LEFT;
-  if combo&&!self.combo {self.open=!self.open;self.drain=true;self.pending_start=false;}
+  if combo&&!self.combo {self.open=!self.open;self.drain=!self.passive;self.pending_start=false;}
   self.combo=combo;
+  if self.passive&&combo{return b&!(START|LEFT);}
   if self.open&&!self.passive {self.pending_start=false;return 0;}
   if self.drain {if b==0{self.drain=false;}return 0;}
   if b&START!=0 {self.pending_start=true;return b&!START;}
@@ -14,7 +16,7 @@ impl Gate{
   b
  }
  pub fn capturing(&self)->bool{(self.open&&!self.passive)||self.drain}
- pub fn close(&mut self){self.open=false;self.drain=true;self.pending_start=false;}
+ pub fn close(&mut self){self.open=false;self.drain=!self.passive;self.pending_start=false;}
 }
 #[cfg(test)] mod tests{
  use super::*;
@@ -44,4 +46,9 @@ pub fn native_buttons(low:u32,high:u32)->u32{
   g.close();assert_eq!(g.filter(native_buttons(0,0x80000000)),0);assert!(g.capturing());
   assert_eq!(g.filter(0),0);assert!(!g.capturing());assert_ne!(g.filter(native_buttons(0x1000,0)),0);
  }
+}
+#[cfg(test)]mod sniper_tests{
+ use super::*;
+ #[test]fn entering_appraisal_releases_old_capture_and_chord_drain(){let mut g=Gate::new();g.filter(START|LEFT);assert!(g.capturing());g.set_passive(true);assert!(!g.capturing());assert_eq!(g.filter(1),1);assert_eq!(g.filter(2|LEFT),2|LEFT);}
+ #[test]fn leaving_appraisal_closes_overlay_and_drains_held_appraise(){let mut g=Gate::new();g.set_passive(true);g.open=true;g.set_passive(false);assert!(!g.open);assert_eq!(g.filter(1),0);g.filter(0);assert_eq!(g.filter(1),1);}
 }

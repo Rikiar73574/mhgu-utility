@@ -32,3 +32,6 @@ for module in set_focus set_solver set_player set_unlock set_skills set_builder 
   rustc +nightly --edition 2024 --test "../tests/$module.rs" -o "../build/$module-tests"
   "../build/$module-tests"
 done
+
+rustc +nightly --edition 2024 --test ../tests/charm_rng.rs -o ../build/charm-rng-tests
+../build/charm-rng-tests

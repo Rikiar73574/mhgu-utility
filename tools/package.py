@@ -15,6 +15,7 @@ REQUIRED_FILES = {
     "THIRD_PARTY_NOTICES.md": "RUNTIME_NOTICES.md",
     "licenses/MHGenDatabase-MIT.txt": "MHGenDatabase-LICENSE.txt",
     "licenses/Forge-RS-MIT.txt": "mod/link/LICENSE.forge-rs",
+    "licenses/mhgu-rng-MIT.txt": "licenses/mhgu-rng-MIT.txt",
     "licenses/HuntLog-MIT.txt": "licenses/HuntLog-MIT.txt",
     "licenses/MHGURecomp-MIT.txt": "licenses/MHGURecomp-MIT.txt",
     "licenses/location-art-provenance.txt": "licenses/location-art-provenance.txt",

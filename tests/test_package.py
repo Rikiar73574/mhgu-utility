@@ -13,6 +13,7 @@ PLUGIN = "romfs/nativeNX/plugins/hunters_compendium.nro"
 EXPECTED = {
     PLUGIN, "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "SHA256SUMS",
     "licenses/MHGenDatabase-MIT.txt", "licenses/Forge-RS-MIT.txt",
+    "licenses/mhgu-rng-MIT.txt",
     "licenses/HuntLog-MIT.txt", "licenses/MHGURecomp-MIT.txt",
     "licenses/location-art-provenance.txt", "licenses/location-art-sources.json",
     "licenses/location-maps-provenance.txt", "licenses/weapon-art-sources.json",

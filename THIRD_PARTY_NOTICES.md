@@ -44,3 +44,9 @@ The source export excludes the game NSO, GMD/TEX tables, game saves, raw HTML
 caches, downloaded scenic/weapon art, generated data/pixels, binaries, logs,
 build backups and workstation configuration. Build artifacts using local inputs
 need their own accurate content/provenance review before public distribution.
+
+- `mod/src/charm_tables.rs` and the charm algorithm were cross-checked against
+  jasmithc/mhgu-rng, commit 6457ce6677e0488183a123e74099307a106b91a6,
+  translated from apmnnn/mhxx-rng. The upstream MIT notice is retained in
+  `licenses/mhgu-rng-MIT.txt`. Slot thresholds were verified against native
+  MHGU 1.4 data in a disposable instance. No game assets or saves are included.
