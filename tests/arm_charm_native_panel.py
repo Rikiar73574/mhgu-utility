@@ -1,0 +1,60 @@
+"""Native-panel routing and ownership regression in isolated ARM memory."""
+from pathlib import Path
+exec(Path(__file__).with_name('arm_appraisal_fixture.py').read_text())
+from unicorn import UC_HOOK_CODE
+from unicorn.arm_const import UC_ARM_REG_R0,UC_ARM_REG_R1,UC_ARM_REG_R2,UC_ARM_REG_R3,UC_ARM_REG_LR,UC_ARM_REG_PC
+ui=H+0xa000;array=H+0xa300;holder=H+0xa500;vector=H+0xa900
+put(app+0x34,array);put(array,ui);put(ui,M+0x1775b7c);put(ui+0x24,holder);put(holder+0x298,49);put(holder+0xf8,vector)
+banks={}
+for i,index in enumerate([4,6,7,8,26,48]):
+ p=H+0xb000+i*0x300;banks[index]=p;put(vector+index*4,p);put(p+0xa4,0x3f800000);put(p+0x94,0x435e0000)
+ if index in[6,7,8]:
+  mapping=p+0x180;msg=p+0x200;put(p+0xd8,mapping);put(mapping+4,msg);put(msg,M+0x178fdc8);put(msg+0x50,2);put(msg+0xc0,22);put(msg+0xc4,22);u.mem_write(msg+0x10,struct.pack("<f",1.));u.mem_write(msg+0x24,struct.pack("<f",1.));u.mem_write(msg+0x40,struct.pack("<2f",32.,139.))
+u.mem_write(banks[48]+0x94,struct.pack('<f',188.))
+labels={}
+def native(cpu,at,size,ctx):
+ if at==M+0x56e808:
+  bank=cpu.reg_read(UC_ARM_REG_R1);ptr=cpu.reg_read(UC_ARM_REG_R3);labels[bank]=bytes(u.mem_read(ptr,768)).split(b'\0')[0].decode();
+  if bank==8:u.mem_write(banks[8]+0x200+0xac,struct.pack('<f',len(labels[bank])*6.))
+  cpu.reg_write(UC_ARM_REG_PC,cpu.reg_read(UC_ARM_REG_LR))
+ elif at==M+0x56e530:cpu.reg_write(UC_ARM_REG_PC,cpu.reg_read(UC_ARM_REG_LR))
+u.hook_add(UC_HOOK_CODE,native,begin=M+0x56e808,end=M+0x56e808)
+u.hook_add(UC_HOOK_CODE,native,begin=M+0x56e530,end=M+0x56e530)
+hooks={};original=n['STUB']+0x1900;u.mem_write(original,bytes.fromhex('1eff2fe1'))
+def observer(cpu,at,size,ctx):
+ if n['imports'].get(at)=='forge_hook_create' and cpu.reg_read(UC_ARM_REG_R1)==M+0x38a6a4:
+  hooks['batch']=cpu.reg_read(UC_ARM_REG_R2);put(cpu.reg_read(UC_ARM_REG_R3),original);cpu.reg_write(UC_ARM_REG_PC,cpu.reg_read(UC_ARM_REG_LR));return True
+ if at==original:
+  output=H+0xe000;put(app+0x7c,output);put(app+0x84,14);u.mem_write(output+0x18,bytes([18,0,7,0,2]));put(app+0x44,3);cpu.reg_write(UC_ARM_REG_PC,cpu.reg_read(UC_ARM_REG_LR));return True
+ return False
+n['storage_callback']=observer
+
+n['call'](n['symbols']['forge_onInit']);n['hid'](0);out=n['render']();assert '<ICON ANALOG_RS>'in labels[6];assert 'Charm Sniper'not in out,'old overlay was drawn'
+# R3 alone opens the native expansion, and remains available to native input.
+assert n['hid'](1<<5)==1<<5;n['render']();n['hid'](0);n['render']()
+assert 'Charm Sniper'in labels[7],labels
+assert struct.unpack('<f',u.mem_read(banks[4]+0xa4,4))[0]==18.
+assert struct.unpack('<f',u.mem_read(banks[26]+0x94,4))[0]==430.
+assert struct.unpack('<f',u.mem_read(banks[48]+0x94,4))[0]==430.,'storage-count timer group overlaps predictions'
+assert 'Input lead: 0ms (change in settings)' in labels[7],labels[7]
+assert '[-]'not in labels[7]and '[+]'not in labels[7]
+assert n['hid'](1)==1,'native Appraise blocked';n['render']();n['hid'](0);n['render']()
+assert [bytes(u.mem_read(p,size))for p,size in protected if p!=app]==[before[i]for i,(p,size)in enumerate(protected)if p!=app],'native RNG/rewards changed'
+# R3 closes and restores frame/timer/text style.
+n['hid'](1<<5);n['render']();n['hid'](0);n['render']()
+assert struct.unpack('<f',u.mem_read(banks[4]+0xa4,4))[0]==1.
+assert struct.unpack('<f',u.mem_read(banks[26]+0x94,4))[0]==222.
+assert struct.unpack('<f',u.mem_read(banks[48]+0x94,4))[0]==188.,'storage-count timer position not restored'
+print('PASS: native Appraise R3 glyph; R3 toggles native frame; restores layout; no ImGui panel and no RNG/reward mutation; Appraise passes through')
+
+# Reopen; completing the native transaction restores the native panel before feedback.
+n['hid'](1<<5);n['render']();n['hid'](0)
+for _ in range(1600):
+ n['render']()
+ if 'Next:'in labels[7] or 'APPRAISE NOW'in labels[7]:break
+else:raise AssertionError('No target found')
+n['call'](hooks['batch'],app);out=n['render']()
+assert any(('Missed by ~'in t and 'frames' in t and 'ms too soon'in t)or 'Desired charm obtained'in t for t in out),out
+assert struct.unpack('<f',u.mem_read(banks[4]+0xa4,4))[0]==1.
+assert n['hid'](1)==1
+print('PASS: native Appraise observer retains actual result feedback and restores the borrowed widgets')

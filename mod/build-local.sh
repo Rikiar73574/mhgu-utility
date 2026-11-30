@@ -35,3 +35,8 @@ done
 
 rustc +nightly --edition 2024 --test ../tests/charm_rng.rs -o ../build/charm-rng-tests
 ../build/charm-rng-tests
+
+for module in charm_targets charm_search charm_feedback; do
+  rustc +nightly --edition 2024 --test "../tests/$module.rs" -o "../build/$module-tests"
+  "../build/$module-tests"
+done

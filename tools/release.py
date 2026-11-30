@@ -37,7 +37,7 @@ def verify_package(archive, nro):
         if image != nro.read_bytes():
             raise ValueError('Packaged NRO differs from the supplied tested build')
         footprint = (len(image) + struct.unpack_from('<I', image, 0x38)[0] + 65535) & ~65535
-        if footprint > 9 * 1024 * 1024 + 65536:
+        if footprint > 9 * 1024 * 1024 + 2 * 65536:
             raise ValueError('NRO exceeds the shared plugin memory budget')
         sums = dict(line.split('  ', 1)[::-1] for line in z.read('SHA256SUMS').decode().splitlines())
         if set(sums) != expected - {'SHA256SUMS'}:

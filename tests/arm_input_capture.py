@@ -116,7 +116,7 @@ for op,coords,data in ns['drawops']:
  if op=='ImDrawList_AddRectFilled':assert 0<=coords[0]<=coords[2]<=640 and 0<=coords[1]<=coords[3]<=360,(op,coords)
 u.mem_write(ns['IO']+8,struct.pack('<ff',1440.0,900.0))
 # Unknown appraisal items suppress partial predictions while preserving Appraise.
-u.mem_write(items,struct.pack('<H',357));ns['texts'].clear();call(ns['symbols']['forge_onImGuiFreeRender']);assert any('prediction unavailable'in t for t in ns['texts'])
+u.mem_write(items,struct.pack('<H',359));ns['texts'].clear();call(ns['symbols']['forge_onImGuiFreeRender']);assert any('prediction unavailable'in t for t in ns['texts'])
 assert struct.unpack_from('<I',poll(0x2000))[0]==0x2000
 # A confirmed appraisal closes sniper mode; held Confirm drains until release.
 put(appraisal+0x44,3);assert poll(0x2000)==bytes(26);poll();assert struct.unpack_from('<I',poll(0x2000))[0]==0x2000

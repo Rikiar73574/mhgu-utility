@@ -10,7 +10,7 @@ static ORIGINAL:Local<[usize;5]>=Local(UnsafeCell::new([0;5]));
 static POLLS:Local<u32>=Local(UnsafeCell::new(0));
 static READY:core::sync::atomic::AtomicBool=core::sync::atomic::AtomicBool::new(false);
 pub fn ready()->bool{READY.load(core::sync::atomic::Ordering::Relaxed)}
-pub fn sync_passive(){unsafe{(*GATE.0.get()).set_passive(crate::charm_native::is_appraisal());}}
+pub fn sync_passive(){unsafe{(*GATE.0.get()).set_passive(crate::charm_native::is_appraisal()||crate::charm_sniper::result_active());}}
 pub fn open()->bool{unsafe{(*GATE.0.get()).open}}
 pub fn show(){unsafe{(*GATE.0.get()).open=true;}}
 pub fn toggle(){unsafe{let g=&mut *GATE.0.get();if g.open{g.close();}else{g.open=true;}}}

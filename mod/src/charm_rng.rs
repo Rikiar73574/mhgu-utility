@@ -5,6 +5,7 @@ impl Rng{pub fn step(&mut self)->u32{let[x,y,z,w]=self.0;let t=x^(x<<15);let nex
 pub struct Table{pub first:&'static[(u8,u8,u8)],pub second:&'static[(u8,u8,u8)],pub single_threshold:u32,pub slots:&'static[(u8,u8,u8)]}
 #[path="charm_tables.rs"]mod tables;
 pub fn generate(rng:&mut Rng,item:u16,appraisal:bool)->Option<Charm>{
+ if appraisal&&matches!(item,357|358){rng.step();return Some(Charm{item,..Charm::default()});}
  let table=match item{353=>&tables::T0,354=>&tables::T1,355=>&tables::T2,356=>&tables::T3,_=>return None};
  let mut state=*rng;let mut r=[0;7];let mut states=[*rng;7];for i in 0..7{r[i]=state.step();states[i]=state;}
  let (first,lo,hi)=table.first[r[0]as usize%table.first.len()];let(second,neg,max)=table.second[r[3]as usize%table.second.len()];
@@ -21,7 +22,7 @@ pub fn generate(rng:&mut Rng,item:u16,appraisal:bool)->Option<Charm>{
 pub const MAX_CHARMS:usize=150;
 #[derive(Clone,Copy)]pub struct Batch{pub charms:[Charm;MAX_CHARMS],pub len:usize,pub after:Rng}
 impl Batch{pub const fn empty()->Self{Self{charms:[Charm{item:0,trees:[0;2],points:[0;2],slots:0,kind:0};MAX_CHARMS],len:0,after:Rng([0;4])}}}
-pub fn appraise(before:Rng,items:&[u16])->Option<Batch>{if items.is_empty()||items.len()>MAX_CHARMS||items.iter().any(|v|!(353..=356).contains(v)){return None;}let mut result=Batch::empty();let mut rng=before;for &item in items{result.charms[result.len]=generate(&mut rng,item,true)?;result.len+=1;}result.after=rng;Some(result)}
+pub fn appraise(before:Rng,items:&[u16])->Option<Batch>{if items.is_empty()||items.len()>MAX_CHARMS||items.iter().any(|v|!(353..=358).contains(v)){return None;}let mut result=Batch::empty();let mut rng=before;for &item in items{result.charms[result.len]=generate(&mut rng,item,true)?;result.len+=1;}result.after=rng;Some(result)}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]pub enum Status{Upcoming(u32),Now,Missed,Lost}
 #[derive(Clone,Copy)]pub struct Target{pub state:Rng,last:Rng,pub remaining:u32,pub status:Status}
 impl Target{
@@ -30,3 +31,16 @@ impl Target{
 }
 /// Conservative deadline using observed RNG rate and one second confirmation margin.
 pub fn reachable(distance:u32,rate:f32,seconds:f32)->bool{rate.is_finite()&&rate>0.0&&seconds.is_finite()&&seconds>1.0&&(distance as f32)<rate*(seconds-1.0)}
+/// Check a positive target jointly with slot probabilities, not independent maxima.
+pub fn attainable(item:u16,trees:[u8;2],points:[i8;2],slots:u8)->bool{
+ let table=match item{353=>&tables::T0,354=>&tables::T1,355=>&tables::T2,356=>&tables::T3,_=>return false};if slots>3{return false;}
+ let matches=|t:[u8;2],p:[i8;2]|(0..2).all(|i|trees[i]==0||(0..2).any(|j|t[j]==trees[i]&&p[j]>=points[i]));
+ for &(a,lo,hi)in table.first{for &(b,_,max)in table.second{
+  if trees.iter().any(|t|*t!=0&&*t!=a&&*t!=b){continue;}
+  for p in lo..=hi{for q in 0..=max{if a==b&&q!=0{continue;}let t=[a,if q==0{0}else{b}];if !matches(t,[p as i8,q as i8]){continue;}
+   let fill=((p as u32*max as u32+q as u32*hi as u32)*10/(hi as u32*max as u32))as usize;let(x,y,z)=table.slots[fill.clamp(1,20)];let threshold=match slots{0=>0,1=>x,2=>y,_=>z};if threshold<100{return true;}
+  }}
+ }}false
+}
+
+pub fn skill_allowed(item:u16,tree:u8)->bool{let table=match item{353=>&tables::T0,354=>&tables::T1,355=>&tables::T2,356=>&tables::T3,_=>return false};table.first.iter().chain(table.second.iter()).any(|r|r.0==tree)}

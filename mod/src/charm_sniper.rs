@@ -1,62 +1,74 @@
-//! Passive appraisal overlay; all forecasts are computed from copied RNG state.
+//! Passive target-only appraisal forecast. Timed path uses cached settings only.
 use core::{cell::UnsafeCell,fmt::Write};
-use crate::{charm_native as native,charm_rng::{self as rng,Rng,Batch,Target,Status},Text};
+use crate::{charm_native as native,charm_rng::{self as rng,Rng,Batch,Target,Status},charm_targets as targets,charm_search::{Scanner,groups},Text};
+use crate::charm_feedback::{self as feedback,Outcome};
 use forge::{imgui,sys::imgui::ImVec2};
-const ROWS:usize=15;
-#[derive(Clone,Copy)]struct Forecast{state:Rng,distance:i32,first:rng::Charm}
-impl Forecast{const fn empty()->Self{Self{state:Rng([0;4]),distance:0,first:rng::Charm{item:0,trees:[0;2],points:[0;2],slots:0,kind:0}}}}
-struct State{owner:u32,items:[u16;rng::MAX_CHARMS],len:usize,last:Rng,rate:f32,elapsed:f32,advances:u32,rows:[Forecast;ROWS],count:usize,pinned:Option<Target>,page:usize,input_lead_ms:f32}
-impl State{const fn new()->Self{Self{owner:0,items:[0;rng::MAX_CHARMS],len:0,last:Rng([0;4]),rate:60.0,elapsed:0.0,advances:0,rows:[Forecast::empty();ROWS],count:0,pinned:None,page:0,input_lead_ms:150.0}}}
+struct State{owner:u32,revision:u32,items:[u16;rng::MAX_CHARMS],len:usize,last:Rng,rate:f32,elapsed:f32,advances:u32,scan:Scanner,pinned:Option<Target>,matched:usize,page:usize,expanded:bool,input_lead_ms:f32,frame_seconds:f32,frames:u32,outcome:Option<Outcome>,result_seconds:f32}
+impl State{const fn new()->Self{Self{owner:0,revision:0,items:[0;rng::MAX_CHARMS],len:0,last:Rng([0;4]),rate:60.0,elapsed:0.0,advances:0,scan:Scanner::empty(),pinned:None,matched:0,page:0,expanded:false,input_lead_ms:0.0,frame_seconds:1.0/60.0,frames:0,outcome:None,result_seconds:0.0}}}
 struct Local(UnsafeCell<State>);unsafe impl Sync for Local{}
 static STATE:Local=Local(UnsafeCell::new(State::new()));
 fn distance(a:Rng,b:Rng)->Option<u32>{let mut r=a;for i in 0..8192{if r==b{return Some(i);}r.step();}None}
-fn advance(mut r:Rng,n:u32)->Rng{for _ in 0..n{r.step();}r}
 fn seconds(value:f32)->Text{let mut t=Text::new();let tenths=(value.max(0.0)*10.0)as u32;let _=write!(t,"{}.{}",tenths/10,tenths%10);t}
 pub fn reset(){unsafe{(*STATE.0.get()).owner=0;(*STATE.0.get()).pinned=None;}}
-fn update(s:&mut State,snap:&native::Snapshot,dt:f32){
- let changed=s.owner!=snap.owner||s.len!=snap.len||s.items[..snap.len]!=snap.items[..snap.len];
- if changed{*s=State::new();s.owner=snap.owner;s.items=snap.items;s.len=snap.len;s.last=snap.rng;}
- if let Some(n)=distance(s.last,snap.rng){s.advances=s.advances.saturating_add(n);for r in &mut s.rows[..s.count]{r.distance=r.distance.saturating_sub(n as i32);}}else{s.count=0;if let Some(t)=&mut s.pinned{t.status=Status::Lost;}}
+fn clock()->u64{unsafe{let lo:u32;let hi:u32;core::arch::asm!("svc #0x1e",out("r0")lo,out("r1")hi,options(nostack));(u64::from(hi)<<32)|u64::from(lo)}}
+fn update(s:&mut State,snap:&native::Snapshot,dt:f32,prefs:&targets::Preferences){
+ let revision=targets::revision();let changed=s.owner!=snap.owner||s.revision!=revision||s.len!=snap.len||s.items[..snap.len]!=snap.items[..snap.len];
+ if changed{*s=State::new();s.input_lead_ms=prefs.input_lead_ms as f32;s.owner=snap.owner;s.revision=revision;s.items=snap.items;s.len=snap.len;s.last=snap.rng;s.scan=Scanner::new(snap.rng,(s.rate as u32).max(2));}
+ if let Some(n)=distance(s.last,snap.rng){s.advances=s.advances.saturating_add(n);}else{if let Some(t)=&mut s.pinned{t.status=Status::Lost;}s.scan=Scanner::new(snap.rng,(s.rate as u32).max(2));}
  if let Some(t)=&mut s.pinned{t.update(snap.rng);}s.last=snap.rng;
- s.elapsed+=dt;if s.elapsed>=0.5{if s.advances>0{s.rate=(s.advances as f32/s.elapsed).clamp(1.0,1000.0);}s.advances=0;s.elapsed=0.0;}
- while s.count>0&&s.rows[0].distance<=1{for i in 1..s.count{s.rows[i-1]=s.rows[i];}s.count-=1;}
- let mut keep=0;for i in 0..s.count{if rng::reachable(s.rows[i].distance.max(0)as u32,s.rate,snap.seconds){s.rows[keep]=s.rows[i];keep+=1;}}s.count=keep;
- let spacing=(s.rate*2.0)as u32;
- while s.count<ROWS{let d=if s.count==0{spacing.max(60)}else{s.rows[s.count-1].distance.max(0)as u32+spacing.max(60)};
-  if !rng::reachable(d,s.rate,snap.seconds){break;}
-  let state=advance(snap.rng,d);let Some(batch)=rng::appraise(state,&snap.items[..snap.len])else{break;};s.rows[s.count]=Forecast{state,distance:d as i32,first:batch.charms[0]};s.count+=1;
- }
+ s.frames+=1;s.elapsed+=dt;if s.elapsed>=0.5{s.frame_seconds=s.elapsed/s.frames as f32;s.frames=0;if s.advances>0{s.rate=(s.advances as f32/s.elapsed).clamp(1.0,1000.0);}s.advances=0;s.elapsed=0.0;}
+ if !s.scan.sync(snap.rng,(s.rate as u32).max(2)){s.scan=Scanner::new(snap.rng,(s.rate as u32).max(2));}
+ let horizon=((snap.seconds-1.0).max(0.0)*s.rate)as u32;s.scan.trim_deadline(horizon);
+ if prefs.active_for(&snap.items[..snap.len]){let started=clock();for work in 0..128{if !s.scan.step(&snap.items[..snap.len],prefs,horizon){break;}if work%8==7&&clock().wrapping_sub(started)>=9_600{break;}}}
+ if feedback::needs_next(s.pinned.map(|t|t.status)){s.pinned=None;}
+ if s.pinned.is_none()&&s.scan.count>0{let hit=s.scan.rows[0];s.pinned=Some(Target::new(snap.rng,hit.state,hit.distance.max(0)as u32));s.matched=hit.index;s.page=0;}
 }
-fn charm_line(c:rng::Charm,part:usize)->Text{let mut t=Text::new();if part==0{let _=write!(t,"{} {:+}",crate::set_data::TREE_NAMES.get(c.trees[0]as usize).unwrap_or(&"Unknown"),c.points[0]);}else{if c.trees[1]!=0{let _=write!(t,"{} {:+}  ",crate::set_data::TREE_NAMES.get(c.trees[1]as usize).unwrap_or(&"Unknown"),c.points[1]);}let _=write!(t,"{} slots",c.slots);}t}
-#[inline(never)]
+fn charm_line(c:rng::Charm,part:usize)->Text{let mut t=Text::new();if matches!(c.item,357|358){let _=write!(t,"{}",if part==1{"Weapon result not predicted"}else if c.item==357{"Rustshard"}else{"Ancient Shard"});return t;}if part==0{let _=write!(t,"{} {:+}",crate::set_data::TREE_NAMES.get(c.trees[0]as usize).unwrap_or(&"Unknown"),c.points[0]);}else{if c.trees[1]!=0{let _=write!(t,"{} {:+}  ",crate::set_data::TREE_NAMES.get(c.trees[1]as usize).unwrap_or(&"Unknown"),c.points[1]);}let _=write!(t,"{} slots",c.slots);}t}
+struct PanelText{bytes:[u8;768],len:usize}
+impl PanelText{fn new()->Self{Self{bytes:[0;768],len:0}}fn str(&self)->&str{core::str::from_utf8(&self.bytes[..self.len]).unwrap_or("")}}
+impl Write for PanelText{fn write_str(&mut self,text:&str)->core::fmt::Result{let mut n=text.len().min(767-self.len);while !text.is_char_boundary(n){n-=1;}self.bytes[self.len..self.len+n].copy_from_slice(&text.as_bytes()[..n]);self.len+=n;Ok(())}}
 pub fn draw(dt:f32,click:Option<(f32,f32)>){
- let s=unsafe{&mut*STATE.0.get()};let Some(snap)=native::snapshot()else{warning();return;};update(s,&snap,dt);
- let io=imgui::get_io();let scale=(io.DisplaySize.y/1080.0).min(io.DisplaySize.x/1600.0).clamp(0.20,2.5);let x=18.0*scale;let y=30.0*scale;let w=740.0;let h=970.0;
- let d=imgui::DrawList::foreground();let font=crate::game_ui::font();let v=|a:f32,b:f32|ImVec2{x:x+a*scale,y:y+b*scale};let text=|a:f32,b:f32,size:f32,color:u32,t:&str|crate::game_ui::text(&d,font,size*scale,v(a,b),color,t);
- d.add_rect_filled(v(0.0,0.0),v(w,h),0xf5191713,3.0);crate::game_ui::frame(&d,1,[x,y,w*scale,h*scale],0xffb5b0a5,scale);
- const GOLD:u32=0xff46d8f2;const WHITE:u32=0xffe7e4df;const MUTED:u32=0xffb5b0a5;const GREEN:u32=0xff80dc80;const RED:u32=0xff8080ee;
- text(16.0,13.0,26.0,GOLD,"Charm Sniper");let mut t=Text::new();let _=write!(t,"Appraisal closes in {}s",seconds(snap.seconds).str());text(330.0,17.0,20.0,if snap.seconds<10.0{RED}else{WHITE},t.str());
- text(16.0,48.0,15.0,MUTED,"Controller stays with the game. Use mouse to select; native Appraise confirms.");
- let hit=|a:f32,b:f32,ww:f32,hh:f32|click.is_some_and(|(mx,my)|{let p=v(a,b);mx>=p.x&&mx<p.x+ww*scale&&my>=p.y&&my<p.y+hh*scale});
- let closex=v(w-35.0,9.0);text(w-35.0,9.0,22.0,MUTED,"×");if click.is_some_and(|(mx,my)|mx>=closex.x&&mx<closex.x+28.0*scale&&my>=closex.y&&my<closex.y+28.0*scale){crate::input::close();return;}
- let mut now=snap.rng;now.step();let current=rng::appraise(now,&snap.items[..snap.len]).unwrap_or(Batch::empty());
- let pinned_batch=s.pinned.and_then(|t|rng::appraise(t.state,&snap.items[..snap.len])).unwrap_or(Batch::empty());
- text(16.0,79.0,19.0,GOLD,"If Appraise is pressed next frame");text(385.0,79.0,19.0,GOLD,"Pinned batch");
- let page_count=(snap.len+7)/8;s.page=s.page.min(page_count.saturating_sub(1));let from=s.page*8;
- for (col,batch) in [(16.0,&current),(385.0,&pinned_batch)]{for i in from..(from+8).min(batch.len){let yy=108.0+(i-from)as f32*36.0;let c=batch.charms[i];let a=charm_line(c,0);let b=charm_line(c,1);text(col,yy,17.0,WHITE,a.str());text(col,yy+18.0,14.0,MUTED,b.str());}}
- if s.pinned.is_none(){text(385.0,120.0,16.0,MUTED,"Select an upcoming batch below.");}
- if page_count>1{let mut t=Text::new();let _=write!(t,"Charms {}–{} / {}    ← previous    next →",from+1,(from+8).min(snap.len),snap.len);text(16.0,404.0,15.0,MUTED,t.str());if hit(220.0,397.0,110.0,28.0){s.page=s.page.saturating_sub(1);}if hit(350.0,397.0,110.0,28.0){s.page=(s.page+1).min(page_count-1);}}
- let mut phase=Text::new();let mut phasecolor=WHITE;
- if let Some(target)=s.pinned{
-  match target.status{Status::Lost=>{let _=write!(phase,"Tracking lost — select a new batch");phasecolor=RED;},Status::Missed=>{let _=write!(phase,"Missed — select another batch");phasecolor=RED;},Status::Now|Status::Upcoming(_)=>{let eta=target.remaining.saturating_sub(1)as f32/s.rate;if !rng::reachable(target.remaining,s.rate,snap.seconds){let _=write!(phase,"Target too close to the appraisal deadline");phasecolor=RED;}else if eta<=s.input_lead_ms/1000.0{let _=write!(phase,"APPRAISE NOW — estimated input cue");phasecolor=GREEN;}else if eta<2.0{let _=write!(phase,"GET READY — about {}s",seconds(eta).str());phasecolor=GOLD;}else{let _=write!(phase,"Target in about {}s   ({} RNG advances)",seconds(eta).str(),target.remaining);}}}
- }else{let _=write!(phase,"Next {} batches before the deadline",s.count);}
- text(16.0,440.0,22.0,phasecolor,phase.str());text(16.0,470.0,14.0,MUTED,"Manual timing is not guaranteed; forecasts follow live RNG, not a fixed timer.");
- for i in 0..s.count{let row=s.rows[i];let yy=503.0+i as f32*24.0;let selected=s.pinned.is_some_and(|t|t.state==row.state);if selected{d.add_rect_filled(v(10.0,yy-2.0),v(w-10.0,yy+22.0),0xff314938,0.0);}
-  let c=row.first;let summary=charm_line(c,0);let mut t=Text::new();let _=write!(t,"{:02}   ~{}s   {}   {} slots   +{} charms",i+1,seconds(row.distance.max(0)as f32/s.rate).str(),summary.str(),c.slots,snap.len.saturating_sub(1));text(16.0,yy,17.0,if selected{GOLD}else{WHITE},t.str());
-  if hit(10.0,yy-2.0,w-20.0,24.0){s.pinned=Some(Target::new(snap.rng,row.state,row.distance.max(0)as u32));}
+ let Some(owner)=native::owner()else{return;};let s=unsafe{&mut*STATE.0.get()};
+ if !crate::input::open(){crate::charm_panel::show(owner,false,"");reset();return;}
+ let mut text=PanelText::new();let Some(snap)=native::snapshot()else{let _=write!(text,"Charm Sniper\nThis appraisal list is unsupported.\nAppraise normally before timeout.");crate::charm_panel::show(owner,true,text.str());return;};
+ let prefs=targets::preferences();update(s,&snap,dt,&prefs);
+ let hit=|x:f32,y:f32,w:f32,h:f32|crate::charm_panel::hit(click,[x,y,w,h]);
+ let _=write!(text,"Charm Sniper\n");
+ if let Some(t)=s.pinned{let eta=t.remaining.saturating_sub(1)as f32/s.rate;if eta<=s.input_lead_ms/1000.0{let _=write!(text,"APPRAISE NOW (estimated)\n");}else{let _=write!(text,"Next: ~{}s (estimated)\n",seconds(eta).str());}}
+ else if !prefs.active_for(&snap.items[..snap.len]){let _=write!(text,"No enabled targets for these tiers\n");}else if s.scan.finished{let _=write!(text,"No match before timeout\n");}else{let _=write!(text,"Searching: {} RNG starts\n",s.scan.scanned);}
+ if s.expanded{
+  let batch=s.pinned.and_then(|t|rng::appraise(t.state,&snap.items[..snap.len])).unwrap_or(Batch::empty());s.page=s.page.min(batch.len.saturating_sub(1)/4);
+  for i in s.page*4..(s.page*4+4).min(batch.len){let c=batch.charms[i];let _=write!(text,"{}. {}\n{}\n",i+1,charm_line(c,0).str(),charm_line(c,1).str());}
+ }else{
+  let g=groups(&s.scan.rows[..s.scan.count]);s.page=s.page.min(g.count.saturating_sub(1)/3);
+  for (slot,i)in(s.page*3..(s.page*3+3).min(g.count)).enumerate(){let group=&g.rows[i];let row=s.scan.rows[group.indices[0]as usize];let selected=group.indices[..group.count].iter().any(|&id|s.pinned.is_some_and(|t|t.state==s.scan.rows[id as usize].state));
+   let _=write!(text,"{} {}\n{}\n~{}s / {} RNG starts\n",if selected{"*"}else{" "},charm_line(row.charm,0).str(),charm_line(row.charm,1).str(),seconds(row.distance.max(0)as f32/s.rate).str(),group.count);
+   if hit(0.0,32.0+slot as f32*48.0,310.0,48.0){s.pinned=Some(Target::new(snap.rng,row.state,row.distance.max(0)as u32));s.matched=row.index;}
+  }
  }
- if s.count==0{text(16.0,515.0,18.0,MUTED,"No further safe target windows before timeout. Appraise normally.");}
- let mut lead=Text::new();let _=write!(lead,"Input lead: {}ms   −   +",s.input_lead_ms as u32);text(16.0,902.0,17.0,WHITE,lead.str());if hit(175.0,896.0,30.0,30.0){s.input_lead_ms=(s.input_lead_ms-25.0).max(0.0);}if hit(210.0,896.0,30.0,30.0){s.input_lead_ms=(s.input_lead_ms+25.0).min(500.0);}
- text(16.0,935.0,14.0,MUTED,"Rows refresh as they pass. Your pinned batch never changes automatically.");
+ // Stable native line positions keep the mouse targets independent of result count.
+ let lines=text.str().bytes().filter(|&c|c==b'\n').count();for _ in lines..11{let _=write!(text,"\n");}
+ let _=write!(text,"Previous        Next\nInput lead: {}ms (change in settings)\n{}\nR3: close / Appraise stays active",s.input_lead_ms as u32,if s.expanded{"Show upcoming charms"}else{"Full selected batch"});
+ if hit(0.0,176.0,110.0,16.0){s.page=s.page.saturating_sub(1);}if hit(110.0,176.0,110.0,16.0){s.page+=1;}
+ if hit(0.0,208.0,310.0,16.0){s.expanded=!s.expanded;s.page=0;}
+ crate::charm_panel::show(owner,true,text.str());
 }
-fn warning(){let io=imgui::get_io();let d=imgui::DrawList::foreground();d.add_rect_filled(ImVec2{x:15.0,y:35.0},ImVec2{x:650.0_f32.min(io.DisplaySize.x-15.0),y:120.0},0xf5191713,2.0);crate::game_ui::text(&d,crate::game_ui::font(),20.0,ImVec2{x:28.0,y:48.0},0xff80c8ff,"Charm prediction unavailable for this appraisal list.");crate::game_ui::text(&d,crate::game_ui::font(),17.0,ImVec2{x:28.0,y:80.0},0xffeeeeee,"Controller remains available. Appraise normally before timeout.");}
+
+// Called immediately around the native batch transaction, on the game thread.
+pub fn selected(owner:u32)->Option<(Rng,rng::Charm)>{let s=unsafe{&*STATE.0.get()};if !crate::input::open()||s.owner!=owner{return None;}let t=s.pinned?;let b=rng::appraise(t.state,&s.items[..s.len])?;Some((t.state,*b.charms.get(s.matched)?))}
+pub fn complete(actual:Rng,target:Rng,desired:rng::Charm,results:Option<&[rng::Charm]>){let s=unsafe{&mut*STATE.0.get()};s.outcome=Some(results.map(|r|feedback::assess(actual,target,desired,r)).unwrap_or(Outcome::Unknown));s.result_seconds=15.0;}
+pub fn result_active()->bool{unsafe{(*STATE.0.get()).result_seconds>0.0}}
+pub fn draw_result(dt:f32,click:Option<(f32,f32)>){
+ let s=unsafe{&mut*STATE.0.get()};s.result_seconds=(s.result_seconds-dt).max(0.0);
+ let mut t=Text::new();match s.outcome.unwrap_or(Outcome::Unknown){
+ Outcome::Success(i)=>{let _=write!(t,"Desired charm obtained — item #{}",i+1);},
+ Outcome::Early(n)|Outcome::Late(n)=>{let direction=if matches!(s.outcome,Some(Outcome::Early(_))){"too soon"}else{"too late"};if let Some((frames,ms))=feedback::timing_estimate(n,s.rate,s.frame_seconds){let _=write!(t,"Missed by ~{} frames, ~{}ms {} (estimated; {} RNG advances)",frames,ms,direction,n);}else{let _=write!(t,"Appraised {} — {} RNG advances from target",direction,n);}},
+ Outcome::Mismatch=>{let _=write!(t,"Result differed at the selected RNG state — prediction mismatch");},
+ Outcome::Unknown=>{let _=write!(t,"Could not verify this appraisal — timing unknown");}}
+ let io=imgui::get_io();let scale=(io.DisplaySize.y/1080.0).min(io.DisplaySize.x/1600.0).clamp(0.20,2.5);let x=18.0*scale;let y=io.DisplaySize.y*0.48;let d=imgui::DrawList::foreground();
+ d.add_rect_filled(ImVec2{x,y},ImVec2{x:x+740.0*scale,y:y+100.0*scale},0xf5191713,2.0);
+ crate::game_ui::text(&d,crate::game_ui::font(),18.0*scale,ImVec2{x:x+12.0*scale,y:y+18.0*scale},0xff46d8f2,t.str());
+ crate::game_ui::text(&d,crate::game_ui::font(),15.0*scale,ImVec2{x:x+12.0*scale,y:y+58.0*scale},0xffe7e4df,"Compared with actual appraised charms. Controller remains with the game.");
+ crate::game_ui::text(&d,crate::game_ui::font(),22.0*scale,ImVec2{x:x+705.0*scale,y:y+8.0*scale},0xffe7e4df,"X");
+ if click.is_some_and(|(mx,my)|mx>=x+700.0*scale&&mx<x+740.0*scale&&my>=y&&my<y+40.0*scale)||!crate::input::open()||s.result_seconds==0.0{s.result_seconds=0.0;s.owner=0;crate::input::close();}
+}

@@ -97,7 +97,9 @@ with tempfile.TemporaryDirectory(prefix='compendium-set-builder-') as folder:
     assert 'Navigation'in out and 'Open Set Builder'in out and 'Required skills (optional)'not in out,out
     out=press(1<<6);assert 'Armor sets'in out and 'Navigation'in out,out
     out=press(1<<7);assert 'Open Set Builder'in out and 'Required skills (optional)'not in out,out
+    out=press(1<<7);assert 'Charm Sniper'in out and 'Any enabled target may match. Points and slots are minimums.'in out,out
     out=press(1<<7);assert 'Item list'in out and 'Navigation'in out,out
+    out=press(1<<6);assert 'Charm Sniper'in out,out
     out=press(1<<6);assert 'Open Set Builder'in out and 'Required skills (optional)'not in out,out
     n['preview']('native-set-builder-entry.png')
     out=press(1)
