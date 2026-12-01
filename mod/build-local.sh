@@ -15,6 +15,8 @@ export RUSTFLAGS="$RUSTFLAGS --remap-path-prefix=$cargo_sources=/cargo --remap-p
 cargo +nightly build --release --locked --offline
 python3 ../tools/elf_to_nro.py target/armv7a-none-eabi/release/libhunters_compendium.so ../build/hunters_compendium.nro
 python3 ../tools/check_plugin_size.py
+rustc +nightly --edition 2024 --test src/localization.rs -o ../build/localization-tests
+../build/localization-tests
 rustc +nightly --edition 2024 --test src/skill_text.rs -o ../build/skill-text-tests
 ../build/skill-text-tests
 rustc +nightly --edition 2024 --test src/control.rs -o ../build/control-tests
@@ -28,7 +30,7 @@ rustc +nightly --edition 2024 --test ../tests/gather_filter.rs -o ../build/gathe
 rustc +nightly --edition 2024 --test ../tests/gather_zones.rs -o ../build/gather-zones-tests
 ../build/gather-zones-tests
 
-for module in set_focus set_solver set_player set_unlock set_skills set_builder; do
+for module in set_focus set_solver set_player set_unlock set_skills set_builder set_saved set_workbench; do
   rustc +nightly --edition 2024 --test "../tests/$module.rs" -o "../build/$module-tests"
   "../build/$module-tests"
 done

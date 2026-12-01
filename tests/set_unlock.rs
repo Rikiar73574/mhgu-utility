@@ -21,3 +21,70 @@ fn setup()->Fake{let mut f=Fake::default();f.words.insert(0x1897f78,SAVE);f.word
 #[test]fn known_locked_ingredient_wins_even_after_unknown(){assert_eq!(recipe_available(None,&[1,2],|i|if i==1{None}else{Some(false)}),Some(false));}
 #[test]fn acquisition_history_overrides_missing_or_inaccessible_quest_sources(){assert_eq!(ingredient_available(Some(false),Some(true)),Some(true));assert_eq!(ingredient_available(None,Some(true)),Some(true));assert_eq!(ingredient_available(Some(true),None),Some(true));assert_eq!(recipe_available(Some(false),&[1],|_|ingredient_available(Some(false),Some(true))),Some(false));}
 #[test]fn no_accessible_modeled_source_is_unknown_without_complete_source_proof(){assert_eq!(ingredient_available(Some(false),Some(false)),None);assert_eq!(ingredient_available(Some(false),None),None);assert_eq!(ingredient_available(None,Some(false)),None);assert_eq!(recipe_available(Some(true),&[1],|_|ingredient_available(Some(false),Some(false))),None);assert_eq!(recipe_available(Some(false),&[1],|_|ingredient_available(Some(false),Some(false))),Some(false));}
+
+#[test]fn planning_stars_are_independent_and_g_rank_uses_separate_hub_levels(){
+ assert!(quest_star_match("Village",1,8,8,4));assert!(!quest_star_match("Village",1,9,8,11));
+ assert!(quest_star_match("Guild",1,4,0,4));assert!(!quest_star_match("Guild",1,5,10,4));
+ assert!(!quest_star_match("Guild",2,11,10,7));assert!(quest_star_match("Guild",2,11,0,8));
+ assert!(!quest_star_match("Guild",2,12,10,8));assert!(quest_star_match("Guild",2,14,0,11));
+ assert!(quest_star_match("Guild",1,7,0,11));assert!(!quest_star_match("Village",2,1,10,11));
+}
+#[test]fn planning_excludes_special_hubs_and_undefined_star_levels(){
+ for hub in ["Event","Permit","Arena",""]{assert!(!quest_star_match(hub,0,1,10,11));}
+ assert!(!quest_star_match("Guild",0,0,10,11));assert!(!quest_star_match("Village",1,11,10,11));
+ assert!(!quest_star_match("Guild",2,5,10,11));assert!(!quest_star_match("Guild",2,1,10,11));assert!(!quest_star_match("Guild",3,1,10,11));
+}
+#[test]fn planning_recipes_filter_indexed_absent_routes_without_claiming_unlocks(){
+ assert_eq!(planning_recipe(&[1,2],|i|if i==1{None}else{Some(false)}),Some(false));
+ assert_eq!(planning_recipe(&[1,2],|_|Some(true)),None);
+ assert_eq!(planning_recipe(&[1,2],|i|if i==1{Some(true)}else{None}),None);
+ assert_eq!(planning_recipe(&[],|_|Some(false)),None);
+}
+#[test]fn automatic_dimension_and_special_quests_use_native_checks(){
+ assert_eq!(quest_override("Village",1,8,255,4),None);
+ assert_eq!(quest_override("Guild",1,5,8,4),Some(false));
+ assert_eq!(quest_override("Guild",1,5,8,255),None);
+ assert_eq!(quest_override("Village",1,9,8,255),Some(false));
+ assert_eq!(quest_override("Event",1,8,8,4),None);
+}
+
+#[test]fn village_eight_hr_four_cannot_admit_g_armor_from_positive_recipe_cache(){
+ for rarity in 1..=7{assert!(armor_rank_allowed(rarity,Some(4),255));}
+ // Exact screenshot pieces: Rathalos X rarity9 and Brachydium rarity10.
+ for rarity in [8,9,10]{assert!(!armor_rank_allowed(rarity,Some(4),255));assert!(!armor_rank_allowed(rarity,Some(7),255));assert!(armor_rank_allowed(rarity,Some(8),255));}
+}
+#[test]fn explicit_hub_planning_overrides_rank_but_village_does_not_unlock_g_rank(){
+ assert!(!armor_rank_allowed(9,Some(100),7));
+ assert!(armor_rank_allowed(9,Some(4),8));
+ assert!(armor_rank_allowed(9,Some(4),11));
+ assert!(!armor_rank_allowed(9,None,255));
+ assert!(!armor_rank_allowed(9,Some(4),12));
+}
+#[test]fn deviant_rarity_eleven_keeps_native_recipe_unlocks_at_low_and_high_rank(){
+ // Native-valid Redhelm Helm617 / Silverwind Helm627 / Dreadking Helm633.
+ // Rarity11 is a special deviant tier, not evidence that the base set is G-only.
+ for hr in [1,4,7,8,999]{assert!(armor_rank_allowed(11,Some(hr),255));}
+ assert!(armor_rank_allowed(11,Some(999),7));
+}
+
+#[test]fn quest_tier_unlocks_are_required_even_when_appearance_and_entry_pass(){
+ let mut f=setup();f.bytes.insert(PROGRESS+0x500+1025/8,1<<(1025&7));
+ f.bytes.insert(PROGRESS+0x500+1035/8,0);f.bytes.insert(PROGRESS+0x500+1052/8,0);
+ f.bytes.insert(PROGRESS+0x500+112/8,1<<(112&7));
+ f.bytes.insert(PROGRESS+0x500+1400/8,0);
+ assert_eq!(quest_tier(&f,0,"Village",8),Some(true));
+ assert_eq!(quest_tier(&f,0,"Village",9),Some(false));
+ assert_eq!(quest_tier(&f,0,"Village",10),Some(false));
+ assert_eq!(quest_tier(&f,0,"Guild",4),Some(true));
+ assert_eq!(quest_tier(&f,0,"Guild",5),Some(false));
+ assert_eq!(quest_tier(&f,0,"Guild",11),Some(false));
+ f.bytes.insert(PROGRESS+0x500+1400/8,1<<(1400&7));
+ assert_eq!(quest_tier(&f,0,"Guild",11),Some(true));
+}
+#[test]fn quest_tier_is_unknown_on_missing_progress_and_does_not_restrict_special_counters(){
+ let f=Fake::default();assert_eq!(quest_tier(&f,0,"Village",8),None);
+ assert_eq!(quest_tier(&f,0,"Village",1),Some(true));
+ assert_eq!(quest_tier(&f,0,"Guild",1),Some(true));
+ assert_eq!(quest_tier(&f,0,"Guild",8),None);
+ for hub in ["Event","Permit","Arena"]{assert_eq!(quest_tier(&f,0,hub,14),Some(true));}
+}

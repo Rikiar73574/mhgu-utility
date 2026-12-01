@@ -47,22 +47,48 @@ the preview; equipped armor and stats stay unchanged.
 
 ### Set Builder
 
-Set Builder provides skill-based armor searches, automatic character settings, every owned charm,
-per-piece decoration placements, and an action to wishlist missing armor.
-Missing crafting stock does not exclude armor. Verified availability is preferred
-between builds with equal skill strength; unconfirmed unlocks remain explicitly
-labelled. Every result gets a bounded jewel-refinement pass that tries single placements,
-swaps and multi-jewel bundles, including sets
-that already meet the requested skills. Results always rank by most positive
-activated skills first; there is no sort setting. Refinement preserves requested
-skills and does not add penalties. Empty slots can remain when no useful
-placement is found within the search budget. Searches keep improving a pool of up to 24 best-found builds; a bounded work
-budget pauses the search, and Y resumes. Bonus skills, penalties, slot usage
-and per-piece gem placement are shown. Mixed-set model previews are not included yet.
+Select Set Builder in the sidebar, then press B / Enter (or click Open Set Builder)
+to open its workspace with **Search**, **Settings** and **Saved builds**.
+Back returns through its views to the general Utility browser. Each result shows
+armor ownership, charm and weapon sockets, exact jewel placements, and every
+contributing skill tree together, including inactive points and penalties.
+Active skills include numerical effects and activation conditions.
 
-| Select desired skills | Suggested build |
+Search uses the equipped weapon's class, element/status and sockets, all owned
+charms, and native armor type, gender and unlock checks. Required skills are optional: leave the list empty to recommend builds using
+your weapon and skill priorities. Selected skills are minimum tiers; stronger
+tiers qualify. Missing crafting materials do not exclude
+armor. Every result receives a bounded jewel-refinement pass, including sets that
+already meet the requested skills. Empty sockets can remain when no beneficial
+placement is found within the budget; results are best-found rather than exhaustive.
+
+Settings has separate **Requirements** and **Skill Priorities** pages. Requirements
+provides Village/Hub dropdowns with independent Automatic options, an owned-armor
+checkbox and a weapon-socket override. Automatic uses your character's unlocks for
+that quest group; explicit stars are planning overrides and do not prove recipe
+or special-quest unlocks. Changes apply to the next search.
+
+Skill Priorities uses numbered **Priority 1–4** slots. The original damage, weapon
+support, comfort and utility groupings are defaults. The four priority slots stay fixed; open a list and
+assign individual skills to a different priority. The standalone
+**Reset Set Builder Settings** button restores defaults without removing saved builds.
+
+Search processes bounded batches within a cooperative 1 ms scheduling window,
+up to eight slices per frame. An individual slice can overrun that window.
+It pauses at 60 seconds or five distinct positive skill combinations; Y resumes.
+Save up to 12 named loadouts, rename/delete/reopen them, compare loadouts, or add
+missing armor to the wishlist. Saved builds retain their original weapon sockets
+and jewel placement; reopening checks compatibility and charm ownership, while a
+fresh search revalidates current availability. Preferences and loadouts use
+`utility_set_builder.txt`, separate from the character save. Mixed-set model
+previews are not included yet.
+
+| Optional required skills | Suggested builds |
 | --- | --- |
-| ![Set Builder preview skill selection](docs/screenshots/current/set-builder-skills.webp) | ![Set Builder preview showing armor, an owned charm and the wishlist action](docs/screenshots/current/set-builder-results.webp) |
+| ![Set Builder skill selection](docs/screenshots/set-builder-v0.5/skills.webp) | ![Set Builder recommendations](docs/screenshots/set-builder-v0.5/results.webp) |
+
+[Workspace, settings and validation](docs/set-builder-v0.5.md). These screenshots
+use the compiled ARM renderer with isolated fixtures, not a live hunt.
 
 ## Controls and details
 
@@ -93,16 +119,16 @@ quantities and rates. Items can list both monster drops and quest rewards.
   breaking the requested skills. This bounded search does not guarantee the best
   possible combination. Choose skills with B, then Y to search or pause.
   L3 (F10 on keyboard) explains the highlighted skill in the picker and opens
-  All skills from build results. Active skills include numeric effect captions;
-  B (Enter) in All skills opens the full effect, with D-pad scrolling and
+  the skill column in build results. Active skills include numeric effect captions;
+  B (Enter) on an active skill opens the full effect, with D-pad scrolling and
   A (Escape) to return. The summary shows bonus skills,
   penalties and inactive skill-point totals; slot icons and decoration placements
   show how armor, charm and weapon slots are used. Left/Right selects
-  a build; Up/Down selects a piece or its decoration placements. R3 adds missing
+  a build; Up/Down selects a piece or skill. R3 adds missing
   armor pieces to the wishlist. A goes back.
   Verified equipment is tried first. Results with incomplete acquisition-source coverage are explicitly marked
   **availability unverified**; these may include armor whose unlock cannot yet be confirmed. Unindexed acquisition paths are never treated as proof that armor is locked. The search keeps the best 24 builds found and continues improving their fit,
-  preferring fewer wasted skill points, fewer gem slots used and more free slots.
+  using the selected skill priorities, then fit, jewel use and free capacity.
   It pauses after 60 seconds or five new active-skill combinations; Y continues
   from the same position. These are best-found results,
   not a claim of global optimality. Full mixed-set
@@ -149,6 +175,11 @@ quantities and rates. Items can list both monster drops and quest rewards.
 - Material rows open their acquisition sources. The wishlist reads box and
   physical pouch inventory and stores its own `compendium_wishlist.txt` file.
 
+Utility v0.5.1 includes a compatibility guard for MapAssist `4c218`: native
+companion markers are preserved instead of being mistaken for monsters. It
+activates automatically when that supported MapAssist binary is present.
+No additional plugin or updater change is needed.
+
 Install one `hunters_compendium.nro` at
 `romfs/nativeNX/plugins/hunters_compendium.nro` inside its mod folder, enable the
 folder in Recomp, and restart. Keep the original game saves backed up.
@@ -157,8 +188,14 @@ This source includes the smithy hook compatibility change used with the
 standalone Armor Fusion plugin. The earlier patched build passed both
 load orders. This standalone build passed the complete installed mod stack on
 Linux with stock MHGURecomp commit `a272b61`, using copied saves. See the
-[validation records](docs/validation.md) and [UX validation](docs/ux-validation.md) for the exact artifact and coverage. All plugins share
-Recomp's 12 MiB plugin memory region, including their BSS and loader alignment.
+[validation records](docs/validation.md) and [UX validation](docs/ux-validation.md) for the exact historical artifact and coverage. Older Recomp versions share a
+12 MiB plugin region; newer versions also provide a spill arena. Account for all
+plugins, BSS and loader alignment. Utility's current individual budget is
+9 MiB + 64 KiB; a budget pass does not establish whole-stack compatibility.
+For Modern Weapon Trees and KatSmithy, see the separate
+[smithy compatibility investigation](docs/smithy-compatibility.md): the deferred
+smithy hook is ARM regression tested, while combined plugin capacity and live
+coexistence still require validation.
 
 See [build instructions](docs/BUILD.md), [source provenance](THIRD_PARTY_NOTICES.md),
 and the research notes under `docs/`.
@@ -168,6 +205,49 @@ local build inputs. They are not included in this source repository. The
 renderer and generation paths are retained; supplying the same local generated
 modules preserves the existing full UI. No HuntLog plugin or backend is needed
 at runtime or to compile this standalone tree.
+
+Material-source caches and Wishlist routes check the native quest counter’s
+Village, Hub and G-tier unlock flags before quest appearance and entry checks.
+A later-tier quest cannot make its drops available merely because its entry
+requirements pass. Each search rebuilds this cache. Explicit star overrides use
+the selected scenario instead.
+
+Standard G-rank armor is excluded from automatic Set Builder searches below
+HR 8, even when recipe/source checks return a positive result. An explicit
+G-rank Hub override still supports future planning. Deviant base armor keeps
+its native unlock checks, and already-owned equipment remains eligible.
+
+## Quick releases
+
+After implementation and testing, commit the source and publish the existing
+`build/hunters_compendium.nro`:
+
+```sh
+python3 tools/release.py v0.5.2 --notes-file /tmp/release-notes.md
+```
+
+Use the version already set in `mod/Cargo.toml`; omitting the tag derives it
+from that file. The script never rebuilds, runs tests, launches the game, bumps
+a version, or commits changes. It packages the supplied binary, checks its
+allowlist/NRO layout/memory budget and checksums, atomically pushes `main` and
+the tag, uploads a draft, verifies the uploaded bytes, then publishes it as
+latest. Existing releases are never overwritten. A failed upload verification
+leaves the draft unpublished.
+
+One-time publishing prerequisite: install [GitHub CLI](https://cli.github.com/)
+and sign in with `gh auth login` (or use its `GH_TOKEN` environment variable).
+The script reports missing authentication instead of starting a login flow.
+
+```sh
+# Local check only: no GitHub authentication, pushes, or publication.
+python3 tools/release.py --dry-run
+# Optionally pin the exact hash recorded when the binary was tested.
+python3 tools/release.py --notes-file /tmp/release-notes.md --sha256 TESTED_NRO_SHA256
+```
+
+This trusts the caller to supply a tested binary. Packaging/checksum validation
+does not substitute for implementation testing. Normal publishing targets about
+one minute; GitHub/network delays can take longer.
 
 ## Screenshots
 
@@ -194,3 +274,9 @@ to avoid confusion. See [the naming discussion](https://github.com/Rikiar73574/m
 
 The existing plugin, archive and saved-data filenames remain unchanged for
 compatibility with installed mods, wishlists and settings.
+
+### Language support
+
+[Runtime localization](docs/LOCALIZATION.md) loads names from your installed game
+and supports external UI translations and Japanese/Korean fallback fonts.
+Full MHXX and Korean fan-patch compatibility remains unverified.
