@@ -29,7 +29,7 @@ fn apply(s:&mut State){
   // The native menu switches between a timer-only group (26) and a complete
   // timer/storage-capacity group (48). Move the parent, including all labels.
   for timer in s.timer{put(timer+0x94,430.0f32.to_bits());dirty(timer);}
-  for(off,value)in[(0xc0,16),(0xc4,16),(0xcc,330.0f32.to_bits()),(0xbc,0xffeeeeee),(0xc8,310.0f32.to_bits())]{put(s.message+off,value);}
+  for(off,value)in[(0xc0,17),(0xc4,17),(0xcc,330.0f32.to_bits()),(0xbc,0xffffffff),(0xc8,310.0f32.to_bits())]{put(s.message+off,value);}
   put(s.message+0xf0,get(s.message+0xf0)|0x10000);
   label(s.ui,7,s.text.as_ptr());
   unsafe{let visible:unsafe extern "C" fn(u32,u32,u32,u32)=mem::transmute(at(0x76e530));visible(s.ui,7,1,1);visible(s.ui,8,1,0);}
@@ -41,9 +41,12 @@ fn restore(s:&State){
 }
 /// Restore before the Appraise transaction or while this same scene still owns the objects.
 pub fn close(){unsafe{let s=&mut*STATE.0.get();if s.owner==0{return;}let mgr=get(at(0x1a99458));if valid(mgr)&&get(mgr+0x174)==s.owner&&get(s.owner)==at(0x195332c){restore(s);ptr::write_volatile((s.owner+0x55)as*mut u8,1);}*s=State::new();}}
-#[repr(C)]struct Hook([u32;19]);static mut HOOK:Hook=Hook([0;19]);static mut ORIGINAL:u32=0;
+#[repr(C)]struct Hook([u32;19]);static mut HOOK:Hook=Hook([0;19]);static mut ORIGINAL:u32=0;static mut COLOR_HOOK:Hook=Hook([0;19]);static mut COLOR_ORIGINAL:u32=0;
 unsafe extern "C"{#[link_name="forge_hook_create"]fn hook(out:*mut Hook,target:u32,detour:u32,original:*mut u32)->*mut Hook;}
-pub fn install(){unsafe{let p=at(0x824bf8);if get(p)==0xe92d4070{hook(&raw mut HOOK,p,refresh as*const()as u32,&raw mut ORIGINAL);}}}
+pub fn install(){unsafe{let p=at(0x824bf8);if get(p)==0xe92d4070{hook(&raw mut HOOK,p,refresh as*const()as u32,&raw mut ORIGINAL);}let p=at(0x824d00);if get(p)==0xe92d41f0{hook(&raw mut COLOR_HOOK,p,colors as*const()as u32,&raw mut COLOR_ORIGINAL);}}}
+// Native selection/disabled recolouring runs every game frame, after label refresh.
+// Keep our borrowed text readable without enabling the native Send to Box action.
+unsafe extern "C" fn colors(ui:u32,entries:u32,selected:u32){unsafe{let f:unsafe extern "C" fn(u32,u32,u32)=mem::transmute(COLOR_ORIGINAL);f(ui,entries,selected);let s=&*STATE.0.get();if ui==s.ui&&s.owner!=0&&s.expanded{put(s.message+0xbc,0xffffffff);put(s.message+0xf0,get(s.message+0xf0)|0x10000);}}}
 unsafe extern "C" fn refresh(ui:u32,strings:u32,enabled:u32){unsafe{let f:unsafe extern "C" fn(u32,u32,u32)=mem::transmute(ORIGINAL);f(ui,strings,enabled);let s=&mut*STATE.0.get();if ui==s.ui&&s.owner!=0{s.dirty=true;apply(s);}}}
 
 /// Native message transforms use the same centered 1280x720 HUD canvas as touch.

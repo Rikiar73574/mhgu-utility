@@ -1,0 +1,26 @@
+//! Temporary appraisal-only pacing. Never changes the saved FPS cap or RNG.
+use crate::charm_rng::Rng;
+pub const TICKS_PER_SECOND:u64=19_200_000;
+pub fn wall_seconds(ticks:u64)->f32{ticks as f32/TICKS_PER_SECOND as f32}
+pub fn sleep_ns(last:u64,now:u64,fps:u32)->u64{if !(5..=10).contains(&fps){return 0;}let period=TICKS_PER_SECOND/fps as u64;let remaining=period.saturating_sub(now.saturating_sub(last));remaining*1_000_000_000/TICKS_PER_SECOND}
+pub struct Slowdown{pub active:bool,pub normal_rate:f32,pub slow_rate:f32,target:Option<Rng>,fps:u32,pub normal_frame:f32,started:u64,cooldown_until:u64,blocked:Option<Rng>}
+impl Slowdown{
+ pub const fn new()->Self{Self{active:false,normal_rate:60.0,slow_rate:10.0,target:None,fps:0,normal_frame:1.0/60.0,started:0,cooldown_until:0,blocked:None}}
+ pub fn update(&mut self,target:Option<Rng>,remaining:u32,rate:f32,frame:f32,seconds:f32,enabled:bool,fps:u32,window_ms:u32,now:u64)->bool{
+  let same=self.active&&self.target==target&&self.fps==fps;
+  let base_rate=if self.active{self.normal_rate}else{rate};let base_frame=if self.active{self.normal_frame}else{frame};
+  let valid=enabled&&target.is_some()&&(5..=10).contains(&fps)&&(500..=10_000).contains(&window_ms)&&base_rate.is_finite()&&base_rate>0.0&&base_frame.is_finite()&&base_frame>0.0&&seconds.is_finite();
+  let projected=if self.active{self.slow_rate}else{base_rate*(base_frame*fps as f32).min(1.0)};
+  let fits=projected>0.0&&remaining as f32/projected+1.0<seconds;
+  if self.active{
+   let budget=window_ms as u64*TICKS_PER_SECOND/1000+TICKS_PER_SECOND/self.fps.max(1)as u64;
+   if same&&valid&&fits&&now.saturating_sub(self.started)<budget{return true;}
+   self.active=false;self.blocked=self.target;self.cooldown_until=now.saturating_add(2*TICKS_PER_SECOND);self.target=target;return false;
+  }
+  if !valid||!fits||target==self.blocked||now<self.cooldown_until||remaining as f32/projected>window_ms as f32/1000.0{return false;}
+  self.normal_rate=base_rate;self.normal_frame=base_frame;self.slow_rate=projected;
+  self.active=true;self.target=target;self.fps=fps;self.started=now;true
+ }
+}
+#[cfg(target_arch="arm")]pub fn clock()->u64{unsafe{let lo:u32;let hi:u32;core::arch::asm!("svc #0x1e",out("r0")lo,out("r1")hi,options(nostack));(u64::from(hi)<<32)|u64::from(lo)}}
+#[cfg(target_arch="arm")]pub fn pace(last:&mut u64,fps:u32){let now=clock();if *last==0{*last=now;}let ns=sleep_ns(*last,now,fps);if ns>0{unsafe{core::arch::asm!("svc #0x0b",inlateout("r0")ns as u32=>_,inlateout("r1")0u32=>_,options(nostack));}}*last=clock();}

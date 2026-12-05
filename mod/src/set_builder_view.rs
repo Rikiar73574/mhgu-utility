@@ -6,12 +6,8 @@ use bench::Screen;
 fn button(c:&Canvas,x:f32,y:f32,w:f32,label:&str,cmd:u8,index:usize,selected:bool){c.card(x,y,w,34.0,selected);c.hint(x+10.0,y+8.0,label,TEXT,16.0);c.hit(x,y,w,34.0,Action::Workbench(cmd,index));}
 // Face buttons use native artwork; shoulder/stick glyphs share its atlas.
 // Keep key labels separate from action labels so both remain readable/clickable.
-fn prompt(c:&Canvas,key:usize,x:f32,y:f32)->f32{
- if c.desktop{let label=["F9","Ctrl+F","Esc","Enter","Tab","Tab","[","]","F10","F8"][key];c.text(x,y+3.0,label,GOLD,14.0);return crate::game_ui::width(14.0,label)+10.0;}
- let p=c.v(x,y);let rect=[p.x,p.y,24.0*c.s,24.0*c.s];
- if key<4{crate::game_ui::button(&c.d,key,rect);}else{crate::game_ui::control(&c.d,key-4,rect);if key<8{let label=["LB","RB","LT","RT"][key-4];let width=crate::game_ui::width(11.0,label);c.text(x+(24.0-width)/2.0,y+7.0,label,0xff16120e,11.0);}}
- 32.0
-}
+fn prompt(c:&Canvas,key:usize,x:f32,y:f32)->f32{c.prompt(key,x,y,24.0)}
+
 fn action_button(c:&Canvas,x:f32,y:f32,w:f32,label:&str,cmd:u8,index:usize,key:usize){
  c.card(x,y,w,34.0,false);let inset=prompt(c,key,x+8.0,y+5.0);c.text(x+8.0+inset,y+9.0,label,TEXT,16.0);c.hit(x,y,w,34.0,Action::Workbench(cmd,index));
 }

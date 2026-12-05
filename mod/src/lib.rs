@@ -1,9 +1,9 @@
 #![no_std]
 #[path="../../compat/mapassist-guard/src/runtime.rs"]mod mapassist_guard;
-mod charm_panel;mod charm_feedback;mod charm_rng;mod charm_native;mod charm_sniper;mod charm_targets;mod charm_search;mod charm_config;
+mod charm_slow;mod charm_panel;mod charm_feedback;mod charm_rng;mod charm_native;mod charm_sniper;mod charm_targets;mod charm_search;mod charm_config;
 mod gather;mod gather_map;mod gather_filter;mod gather_menu;mod gather_zones;mod start_menu;
 mod set_workbench;mod set_saved;mod set_focus;mod skill_text;mod set_builder;mod set_skills;mod set_solver;mod set_player;mod set_unlock;mod set_data{include!(concat!(env!("OUT_DIR"),"/set_data.rs"));}
-mod settings;mod storage;mod editor;mod game_ui;mod game_ui_data{include!(concat!(env!("OUT_DIR"),"/game_ui.rs"));}mod quest;mod quest_data {include!(concat!(env!("OUT_DIR"),"/quest_data.rs"));}mod search;mod armor_preview;mod armor;mod armor_data { include!(concat!(env!("OUT_DIR"),"/armor_data.rs")); }mod quick_map;mod inventory;mod wishlist;mod native_hint;mod smithy;mod item;mod item_data { include!(concat!(env!("OUT_DIR"),"/item_data.rs")); }mod ui_art;mod ui_pixels { include!(concat!(env!("OUT_DIR"),"/ui_pixels.rs")); }mod weapon;mod weapon_data { include!(concat!(env!("OUT_DIR"),"/weapon_data.rs")); }mod map_art;mod map_pixels { include!(concat!(env!("OUT_DIR"),"/map_pixels.rs")); }mod layout;mod desktop;mod control;mod input;mod catalog { include!(concat!(env!("OUT_DIR"),"/catalog.rs")); }mod world { include!(concat!(env!("OUT_DIR"),"/world.rs")); }mod context;mod view;
+mod hint_tokens;mod settings;mod storage;mod editor;mod game_ui;mod game_ui_data{include!(concat!(env!("OUT_DIR"),"/game_ui.rs"));}mod quest;mod quest_data {include!(concat!(env!("OUT_DIR"),"/quest_data.rs"));}mod search;mod armor_preview;mod armor;mod armor_data { include!(concat!(env!("OUT_DIR"),"/armor_data.rs")); }mod quick_map;mod inventory;mod wishlist;mod native_hint;mod smithy;mod item;mod item_data { include!(concat!(env!("OUT_DIR"),"/item_data.rs")); }mod ui_art;mod ui_pixels { include!(concat!(env!("OUT_DIR"),"/ui_pixels.rs")); }mod weapon;mod weapon_data { include!(concat!(env!("OUT_DIR"),"/weapon_data.rs")); }mod map_art;mod map_pixels { include!(concat!(env!("OUT_DIR"),"/map_pixels.rs")); }mod layout;mod desktop;mod control;mod input;mod catalog { include!(concat!(env!("OUT_DIR"),"/catalog.rs")); }mod world { include!(concat!(env!("OUT_DIR"),"/world.rs")); }mod context;mod view;
 use core::{cell::UnsafeCell,fmt::{self,Write}};
 use forge::{imgui,input::{Input,Button}};
 pub struct Entry{pub name:&'static str,pub kind:u8,pub body:&'static str,pub links:&'static [(usize,&'static str)]}
@@ -70,7 +70,12 @@ fn activate(u:&mut Ui){
  gather_map::compendium_gather_request(gather_menu::visible()as u32);
  desktop::mouse_free(input::open());
  if charm_sniper::result_active(){u.was_open=false;imgui::set_next_frame_want_capture_mouse(true);imgui::set_next_frame_want_capture_keyboard(false);let click=desktop::pointer(u);charm_sniper::draw_result(dt,click);return;}
- if charm_native::is_appraisal(){u.was_open=false;if p&(1<<5)!=0{input::toggle();}imgui::set_next_frame_want_capture_mouse(input::open());imgui::set_next_frame_want_capture_keyboard(false);let click=desktop::pointer(u);charm_sniper::draw(dt,click);return;}
+ if charm_native::is_appraisal(){
+  use forge::input::Key;
+  u.was_open=false;if p&(1<<5)!=0||Input::is_key_pressed(Key::F8){input::toggle();}
+  for(key,bit)in[(Key::Left,6),(Key::LeftBracket,6),(Key::Right,7),(Key::RightBracket,7),(Key::F10,4)]{if Input::is_key_pressed(key){p|=1<<bit;}}
+  imgui::set_next_frame_want_capture_mouse(input::open());imgui::set_next_frame_want_capture_keyboard(false);let click=desktop::pointer(u);charm_sniper::draw(dt,click,p);return;
+ }
  charm_panel::close();
  let smith=smithy::frame();if !input::open(){if let Some((node,recipe))=smith{if p&(1<<5)!=0{wishlist::toggle(node,recipe);u.dirty=true;}}if let Some((loc,rank))=context::location(){if gather_menu::visible(){inventory::refresh(dt,false);wishlist::load();view::wish_tracker(loc,rank);}}u.was_open=false;return;}
  inventory::refresh(dt,!u.was_open);

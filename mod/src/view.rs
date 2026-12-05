@@ -15,7 +15,11 @@ impl Canvas{
  fn paragraph(&self,x:f32,y:f32,w:f32,t:&str,color:u32,size:f32,skip:usize,limit:usize)->usize{
   super::skill_text::lines(t,w,|ch|{let mut b=[0;4];super::game_ui::width(size,ch.encode_utf8(&mut b))},|i,line|{if i>=skip&&i-skip<limit{self.text(x,y+(i-skip)as f32*(size+4.0),line,color,size);}})
  }
- fn hint(&self,x:f32,y:f32,t:&str,c:u32,size:f32){if self.desktop{let translated=desktop::prompt(t);self.text(x,y,translated.str(),c,size);}else{self.text(x,y,t,c,size);}}
+ fn prompt(&self,key:usize,x:f32,y:f32,size:f32)->f32{
+  if self.desktop{let label=["F9","Ctrl+F","Esc","Enter","Tab","Tab","[","]","F10","F8"][key.min(9)];self.text(x,y+3.0,label,GOLD,14.0);return super::game_ui::width(14.0,label)+10.0;}
+  let p=self.v(x,y);let rect=[p.x,p.y,size*self.s,size*self.s];if key<4{super::game_ui::button(&self.d,key,rect);}else{super::game_ui::control(&self.d,key-4,rect);if key<8{let label=["LB","RB","LT","RT"][key-4];let font=size*11.0/24.0;let width=super::game_ui::width(font,label);self.text(x+(size-width)/2.0,y+size*7.0/24.0,label,0xff16120e,font);}}size+6.0
+ }
+ fn hint(&self,x:f32,y:f32,t:&str,c:u32,size:f32){if self.desktop{let translated=desktop::prompt(t);self.text(x,y,translated.str(),c,size);}else{let mut cursor=x;super::hint_tokens::visit(t,|part|match part{super::hint_tokens::Piece::Text(s)=>{self.text(cursor,y,s,c,size);cursor+=super::game_ui::width(size,s);},super::hint_tokens::Piece::Glyph(key)=>cursor+=self.prompt(key,cursor,y-3.0,size*1.35)});}}
  fn frame(&self,id:usize,x:f32,y:f32,w:f32,h:f32,color:u32){let p=self.v(x,y);super::game_ui::frame(&self.d,id,[p.x,p.y,w*self.s,h*self.s],color,self.s);}
  fn card(&self,x:f32,y:f32,w:f32,h:f32,selected:bool){self.rect(x,y,w,h,if selected{0xff274653}else{PANEL});self.frame(1,x,y,w,h,if selected{GOLD}else{0xffb5b0a5});}
  fn button(&self,index:usize,x:f32,y:f32,label:&str){if self.desktop{let mut t=Text::new();let _=write!(t,"{}  {}",["F9","Ctrl+F","Esc","Enter"][index],label);self.text(x,y+2.0,t.str(),TEXT,17.0);return;}let p=self.v(x,y);super::game_ui::button(&self.d,index,[p.x,p.y,23.0*self.s,23.0*self.s]);self.text(x+31.0,y+2.0,label,TEXT,17.0);}
@@ -37,7 +41,7 @@ pub(super) fn draw(u:&mut Ui){
  if model{c.rect(0.0,0.0,218.0,800.0,BG);c.rect(218.0,0.0,300.0,218.0,BG);c.rect(218.0,630.0,300.0,170.0,BG);c.rect(518.0,0.0,762.0,800.0,BG);}else{c.rect(0.0,0.0,1280.0,800.0,BG);}
  c.frame(0,0.0,0.0,1280.0,800.0,u32::MAX);
  let title=c.v(8.0,6.0);super::game_ui::title(&c.d,[title.x,title.y,1264.0*s,39.0*s]);
- c.text(56.0,16.0,"MHGU Utility",TEXT,20.0);c.text(315.0,17.0,"Back",TEXT,15.0);c.hit(305.0,5.0,95.0,35.0,Action::Back);c.text(1050.0,17.0,"Prev       Next",TEXT,15.0);c.hit(1040.0,5.0,80.0,35.0,Action::Page(false));c.hit(1120.0,5.0,95.0,35.0,Action::Page(true));
+ c.text(56.0,16.0,"MHGU Utility",TEXT,20.0);c.hint(305.0,17.0,"A: Back",TEXT,15.0);c.hit(305.0,5.0,95.0,35.0,Action::Back);c.text(1050.0,17.0,"Prev       Next",TEXT,15.0);c.hit(1040.0,5.0,80.0,35.0,Action::Page(false));c.hit(1120.0,5.0,95.0,35.0,Action::Page(true));
  c.line(190.0,51.0,190.0,748.0,EDGE);c.text(18.0,70.0,"Navigation",MUTED,14.0);
  for(i,name)in["Items","Weapons","Locations","Wishlist","Armor","Set Builder","Charm Sniper"].iter().enumerate(){let y=108.0+i as f32*55.0;c.hit(10.0,y-9.0,170.0,44.0,Action::Tab(i));if i==u.tab as usize{c.card(10.0,y-9.0,170.0,44.0,true);for row in 0..5{let width=(5-row)as f32;c.rect(20.0,y+6.0+row as f32, width,1.0,GOLD);c.rect(20.0,y+6.0-row as f32,width,1.0,GOLD);}}c.text(38.0,y,name,if i==u.tab as usize{GOLD}else{TEXT},20.0);}
  c.hint(18.0,493.0,"LB / RB",CYAN,16.0);c.text(18.0,518.0,"Switch section",MUTED,14.0);c.button(3,18.0,656.0,"Select");c.button(2,18.0,685.0,"Back");if u.tab<5{c.button(1,18.0,714.0,"Search");}
