@@ -40,21 +40,18 @@ class SkillEffectsTests(unittest.TestCase):
   if not path.is_file():self.skipTest('No local generated game data')
   text=path.read_text();activations=re.findall(r'Activation\{tree:\d+,points:-?\d+,name:("(?:\\.|[^"\\])*")\}',text)
   self.assertGreater(len(activations),300)
-  section=text.split('pub static EFFECTS:')[1].split(';')[0]
-  effects=re.findall(r'\((\d+),(\d+)\)',section)
+  import ast
+  def array(name):return ast.literal_eval(text.split('pub static '+name+':')[1].split('=&',1)[1].split(';',1)[0])
+  effects=array('EFFECTS');blob=bytes(array('SKILL_TEXT'));blocks=array('SKILL_BLOCKS');native_effects=array('NATIVE_EFFECTS')
   self.assertEqual(len(effects),len(activations))
-  blob=bytes(map(int,text.split('pub static EFFECT_TEXT:&[u8]=&[')[1].split(']')[0].split(',')))
-  pairs=[tuple(map(int,p))for p in re.findall(r'\((\d+),(\d+)\)',text.split('pub static EFFECT_PAIRS:')[1].split(';')[1])]
-  self.assertEqual(len(pairs),256)
-  def decode(value):
-   a,b=pairs[value]
-   return bytes([value])if(a,b)==(0,0)else decode(a)+decode(b)
   from game_names import strings
   source=Path(os.environ.get('MHGU_GAME_DIR','/nonexistent'))/'romfs/nativeNX/eng/table/skillData_eng.gmd'
   expected=None
   if source.is_file():
-   rows=strings(source);expected=skill_effects.descriptions({rows[i]:' '.join(rows[i+1].split())for i in range(0,len(rows),2)if rows[i]and rows[i+1].strip()})
-  for name,(offset,length)in zip(activations,effects):
-   out=b''.join(decode(b)for b in blob[int(offset):int(offset)+int(length)]).decode()
+   rows=strings(source);native={rows[i]:' '.join(rows[i+1].split())for i in range(0,len(rows),2)if rows[i]and rows[i+1].strip()};expected=skill_effects.descriptions(native)
+  for i,(name,key)in enumerate(zip(activations,effects)):
+   out=skill_effects.unpack_blocks(blob,blocks,key)
    self.assertTrue(out,json.loads(name))
-   if expected:self.assertEqual(out,expected[json.loads(name)][1])
+   if expected:
+    self.assertEqual(out,expected[json.loads(name)][1])
+    self.assertEqual(skill_effects.unpack_blocks(blob,blocks,native_effects[i]),native.get(json.loads(name),''))

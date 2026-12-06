@@ -1,6 +1,6 @@
 [package]
 name = "hunters-compendium"
-version = "0.5.4"
+version = "0.5.5"
 edition = "2024"
 
 [lib]
@@ -9,6 +9,10 @@ test = false
 doctest = false
 bench = false
 
+
+[features]
+# Standalone UI preview only; never enabled for installed/released plugins.
+ui-preview = []
 
 [dependencies]
 mhgu-forge = { git = "https://github.com/Lawrence-al/forge-rs", rev = "f2af0622a2a0aa291ffbd3d2f7628c0e2d96d220", default-features = false, features = ["imgui", "mt"] }

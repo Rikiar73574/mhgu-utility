@@ -5,9 +5,11 @@ filtering, refinement, ranking and result limits come from the mod sources.
 """
 from pathlib import Path
 import hashlib,json,subprocess,os
-R=Path(__file__).resolve().parents[1];P=R/'build/web-set-preview';d=json.loads((P/'snapshot.json').read_text())
-INPUTS=['mod/src/set_builder.rs','mod/src/set_solver.rs','mod/src/set_focus.rs','mod/src/set_skills.rs','build/generated/set_data.rs','build/generated/armor_data.rs','build/generated/catalog.rs','build/web-set-preview/snapshot.json']
+R=Path(__file__).resolve().parents[1];P=Path(os.environ.get('MHGU_PREVIEW_DIR',str(R/'build/web-set-preview')));P.mkdir(parents=True,exist_ok=True);d=json.loads((P/'snapshot.json').read_text());BUILDER=Path(os.environ.get('MHGU_BUILDER_SOURCE',str(R/'mod/src/set_builder.rs')))
+INPUTS=['mod/src/set_builder.rs','mod/src/set_solver.rs','mod/src/set_focus.rs','mod/src/set_skills.rs','mod/src/set_efr.rs','mod/src/set_offense.rs','build/generated/set_data.rs','build/generated/armor_data.rs','build/generated/catalog.rs','build/web-set-preview/snapshot.json']
 proof={name:hashlib.sha256((R/name).read_bytes()).hexdigest()for name in INPUTS}
+proof['mod/src/set_builder.rs']=hashlib.sha256(BUILDER.read_bytes()).hexdigest()
+proof['build/web-set-preview/snapshot.json']=hashlib.sha256((P/'snapshot.json').read_bytes()).hexdigest()
 proof['revision']=subprocess.check_output(['git','rev-parse','--short','HEAD'],cwd=R,text=True).strip()
 proof['source_hash']=hashlib.sha256(json.dumps(proof,sort_keys=True).encode()).hexdigest()
 
@@ -16,6 +18,8 @@ modules=f'''#![allow(dead_code)]
 #[path="{R}/mod/src/set_solver.rs"] mod set_solver;
 #[path="{R}/mod/src/set_skills.rs"] mod set_skills;
 #[path="{R}/mod/src/set_focus.rs"] mod set_focus;
+#[path="{R}/mod/src/set_efr.rs"] mod set_efr;
+#[path="{R}/mod/src/set_offense.rs"] mod set_offense;
 mod armor_data{{include!("{R}/build/generated/armor_data.rs");}}
 mod set_data{{include!("{R}/build/generated/set_data.rs");}}
 pub struct Entry{{pub name:&'static str,pub kind:u8,pub body:&'static str,pub links:&'static [(usize,&'static str)]}}
@@ -29,7 +33,7 @@ mod set_unlock{{pub fn begin()->bool{{true}}pub fn ready()->bool{{true}}pub fn t
 mod set_player{{
  pub const MAX_EQUIPMENT:usize=2000;
  #[derive(Clone,Copy)]pub struct Skill{{pub tree:u8,pub points:i8}}
- pub struct Charm{{pub box_index:u16,pub slots:u8,pub skills:[Skill;2]}}
+ #[derive(Clone,Copy)]pub struct Charm{{pub box_index:u16,pub slots:u8,pub skills:[Skill;2]}}
  pub struct Owned{{pub slot:u8,pub native:u16}}
  pub struct Snapshot{{pub hunter:Option<u8>,pub gender:Option<u8>,pub weapon_slots:Option<u8>,pub owned_count:usize,pub owned:[Owned;{len(d['owned'])}],pub charm_count:usize,pub charms:[Charm;{len(d['charms'])}]}}
  pub fn configure(slots:u8){{unsafe{{DATA.weapon_slots=Some(slots);}}}}
@@ -37,7 +41,7 @@ mod set_player{{
  static mut DATA:Snapshot=Snapshot{{hunter:Some({d['hunter']}),gender:Some({d['gender']}),weapon_slots:Some({d['weapon_slots']}),owned_count:{len(d['owned'])},owned:[{','.join(f'Owned{{slot:{a},native:{b}}}'for a,b in d['owned'])}],charm_count:{len(d['charms'])},charms:[{','.join('Charm{box_index:%s,slots:%s,skills:[Skill{tree:%s,points:%s},Skill{tree:%s,points:%s}]}'%(c['box_index'],c['slots'],c['trees'][0],c['points'][0],c['trees'][1],c['points'][1])for c in d['charms'])}]}};
 }}
 '''
-source=(R/'mod/src/set_builder.rs').read_text().split('\n',1)[1]
+source=BUILDER.read_text().split('\n',1)[1]
 source=source.replace('forge::imgui::get_time()', 'crate::preview_time()')
 setup='''
 pub fn preview_prepare(goals: &[usize],profile:skills::PriorityProfile,slots:u8,scenario:Option<&str>,owned_only:bool){
@@ -47,6 +51,11 @@ pub fn preview_prepare(goals: &[usize],profile:skills::PriorityProfile,slots:u8,
 '''
 for slot,ids in enumerate(d['armor']):setup+=f' s.armor_count[{slot}]={len(ids)};s.armor_ids[{slot}][..{len(ids)}].copy_from_slice(&{arr(ids)});\n'
 setup+=f' s.jewel_count={len(d["jewels"])};s.jewel_ids[..s.jewel_count].copy_from_slice(&{arr(d["jewels"])});\n'
+setup+=(' prepare_charms(s);\n' if 'fn prepare_charms(' in source else '')
+if d.get('offense') and 'pub offense:' in source:
+ w=d['offense'];sharp='['+','.join(arr([int(v)for v in row])for row in w['sharp'])+']';elements='['+','.join('('+','.join(str(int(v))for v in row)+')'for row in w['elements'])+']'
+ setup+=f" if profile.weapon=={int(w['kind'])}&&slots=={int(d['weapon_slots'])}{{s.offense=Some(crate::set_offense::Weapon{{raw:{int(w['raw'])},affinity:{int(w['affinity'])},kind:{int(w['kind'])},sharp:{sharp},elements:{elements}}});}}\n"
+
 setup+='''
  if let Some(path)=scenario{let text=std::fs::read_to_string(path).expect("scenario candidates");let rows:Vec<&str>=text.lines().collect();assert_eq!(rows.len(),6);
  for k in 0..5{let ids:Vec<u16>=rows[k].split(',').filter(|v|!v.is_empty()).map(|v|v.parse().unwrap()).collect();assert!(ids.len()<=1200);s.armor_count[k]=ids.len()as u16;s.armor_ids[k][..ids.len()].copy_from_slice(&ids);}

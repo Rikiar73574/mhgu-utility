@@ -17,7 +17,7 @@ def get(a):return struct.unpack('<I',u.mem_read(a,4))[0]
 import os
 n=Nso(str(Path(os.environ['MHGU_GAME_DIR'])/'exefs/main'));u.mem_write(MAIN,bytes(n.image))
 imports={};symbols={};raw=0;key_pressed=set();touch=None;texts=[];drawops=[]
-with (ROOT/'mod/target/armv7a-none-eabi/release/libhunters_compendium.so').open('rb') as f:
+with Path(os.environ.get('COMPENDIUM_PREVIEW_ELF',str(ROOT/'mod/target/armv7a-none-eabi/release/libhunters_compendium.so'))).open('rb') as f:
  e=ELFFile(f)
  for s in e.iter_segments():
   if s['p_type']=='PT_LOAD':u.mem_write(BASE+s['p_vaddr'],s.data())
@@ -89,7 +89,7 @@ u.hook_add(UC_HOOK_INTR,system_tick)
 def call(at,*args):
  u.reg_write(UC_ARM_REG_SP,STACK+0xf000);u.reg_write(UC_ARM_REG_LR,STOP)
  for reg,value in zip([UC_ARM_REG_R0,UC_ARM_REG_R1,UC_ARM_REG_R2,UC_ARM_REG_R3],args):u.reg_write(reg,value)
- try:u.emu_start(at,STOP,count=10000000)
+ try:u.emu_start(at,STOP,count=int(os.environ.get("COMPENDIUM_PREVIEW_INSTRUCTIONS","10000000")))
  except Exception:
   pc=u.reg_read(UC_ARM_REG_PC);print('Failed at',hex(pc),'opcode',bytes(u.mem_read(pc,4)).hex());raise
  assert u.reg_read(UC_ARM_REG_PC)==STOP,'instruction budget exhausted'

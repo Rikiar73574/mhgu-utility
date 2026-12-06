@@ -11,7 +11,7 @@ fn prompt(c:&Canvas,key:usize,x:f32,y:f32)->f32{c.prompt(key,x,y,24.0)}
 fn action_button(c:&Canvas,x:f32,y:f32,w:f32,label:&str,cmd:u8,index:usize,key:usize){
  c.card(x,y,w,34.0,false);let inset=prompt(c,key,x+8.0,y+5.0);c.text(x+8.0+inset,y+9.0,label,TEXT,16.0);c.hit(x,y,w,34.0,Action::Workbench(cmd,index));
 }
-fn profile(c:&Canvas){let p=player::snapshot();let result=builder::state().show_results&&matches!(bench::state().nav.screen,Screen::Search|Screen::SavedDetail);let weapon=if result{builder::state().priority.map_or(14,|p|p.weapon)}else{p.weapon_type.unwrap_or(14)};let slots=if result{builder::weapon_slots()}else{bench::slots()};let mut line=Text::new();let _=write!(line,"{}  {}  HR {}   {}   {} weapon slots   {} owned charms",if p.gender==Some(1){"Female"}else{"Male"},if p.hunter==Some(1){"Gunner"}else{"Blademaster"},p.hr.unwrap_or(0),bench::WEAPONS[weapon as usize],slots,p.charm_count);c.text(30.0,119.0,line.str(),GOLD,17.0);}
+fn profile(c:&Canvas){let p=player::snapshot();let mut village=Text::new();if let Some(n)=p.village_stars{let _=write!(village,"{}",n);}else{let _=write!(village,"?");}let mut line=Text::new();let _=write!(line,"{}  -  HR {}  -  Village {}  -  {} Charms",if p.hunter==Some(1){"GN"}else{"BL"},p.hr.unwrap_or(0),village.str(),p.charm_count);c.text(700.0,73.0,line.str(),GOLD,15.0);}
 
 pub(super)fn draw(c:&Canvas,u:&mut Ui){
  c.rect(0.0,0.0,1280.0,800.0,BG);c.frame(0,0.0,0.0,1280.0,800.0,u32::MAX);
@@ -20,8 +20,7 @@ pub(super)fn draw(c:&Canvas,u:&mut Ui){
  let screen=bench::state().nav.screen;let active=match screen{Screen::Search=>0,Screen::Settings=>1,_=>2};
  if !c.desktop{prompt(c,4,28.0,68.0);}prompt(c,5,650.0,68.0);
  for(i,name)in["Search","Settings","Saved builds"].iter().enumerate(){button(c,65.0+i as f32*192.0,63.0,178.0,name,0,i,i==active);}
- if u.typing||u.pc_search{c.text(740.0,73.0,if bench::state().nav.renaming{"Editing build name"}else{"Typing searches directly"},MUTED,15.0);}
- profile(c);c.line(20.0,149.0,1260.0,149.0,EDGE);c.clip(20.0,154.0,1240.0,590.0);
+ profile(c);c.line(20.0,111.0,1260.0,111.0,EDGE);c.clip(20.0,114.0,1240.0,630.0);
  if bench::state().nav.renaming{name_editor(c,u);}
  else if let Some(id)=builder::state().effect{effect(c,id);}
  else if bench::state().comparing{comparison(c);}
@@ -33,37 +32,108 @@ fn choose(c:&Canvas,u:&Ui){
  c.text(32.0,170.0,"Required skills (optional)",CYAN,23.0);let s=builder::state();
  for(i,&id)in s.goals[..s.goal_count].iter().enumerate(){let y=217.0+i as f32*61.0;c.card(30.0,y,322.0,53.0,false);c.clip(39.0,y,304.0,52.0);c.text(42.0,y+8.0,data::ACTIVATIONS[id].name,GOLD,16.0);c.text(42.0,y+31.0,"Minimum tier; stronger tiers qualify",MUTED,11.0);c.endclip();c.hit(30.0,y,322.0,53.0,Action::BuilderSelect(id));}
  if s.goal_count==0{c.paragraph(34.0,228.0,300.0,"No required skills: recommend builds using your weapon and skill priorities. All available armor and owned charms are considered.",MUTED,17.0,0,5);}
- action_button(c,30.0,638.0,322.0,"Search available equipment",18,0,0);
- c.paragraph(34.0,689.0,315.0,s.status,MUTED,13.0,0,3);
+ action_button(c,30.0,638.0,322.0,if builder::automatic_damage(){"Find best weapon damage"}else{"Search available equipment"},18,0,0);
+ c.paragraph(34.0,689.0,315.0,if builder::automatic_damage(){if s.offense.is_some_and(|w|w.elements.iter().any(|&(t,v)|(27..=31).contains(&t)&&v>0)){"No required skills: balance raw and elemental gains."}else{"No required skills: optimize weak-point EFR."}}else{s.status},MUTED,13.0,0,3);
  let query=core::str::from_utf8(&u.query[..u.len]).unwrap_or("");c.card(382.0,164.0,864.0,37.0,u.pc_search);c.text(395.0,174.0,if query.is_empty(){"Type to search skills..."}else{query},MUTED,17.0);c.hit(382.0,164.0,864.0,37.0,Action::Search);
  let start=u.selected/builder::SKILL_PAGE*builder::SKILL_PAGE;let mut buf=[0;4096];
- for(i,&id)in u.results[..u.count].iter().enumerate().skip(start).take(builder::SKILL_PAGE){let id=id as usize;let a=&data::ACTIVATIONS[id];let y=217.0+(i-start)as f32*68.0;c.card(382.0,y,864.0,60.0,i==u.selected);c.text(397.0,y+9.0,if builder::selected(id){"[x]"}else{"[ ]"},GOLD,17.0);c.text(438.0,y+8.0,a.name,TEXT,18.0);c.paragraph(438.0,y+32.0,790.0,skill_effect(id,&mut buf),MUTED,12.0,0,1);c.hit(382.0,y,864.0,60.0,Action::BuilderSelect(id));}
+ for(i,&id)in u.results[..u.count].iter().enumerate().skip(start).take(builder::SKILL_PAGE){let id=id as usize;let a=&data::ACTIVATIONS[id];let y=217.0+(i-start)as f32*68.0;c.card(382.0,y,864.0,64.0,i==u.selected);c.text(397.0,y+9.0,if builder::selected(id){"[x]"}else{"[ ]"},GOLD,17.0);c.text(438.0,y+8.0,a.name,TEXT,18.0);c.clip(436.0,y+24.0,794.0,34.0);c.paragraph(438.0,y+25.0,790.0,skill_effect(id,&mut buf),MUTED,11.0,0,2);c.endclip();c.hit(382.0,y,864.0,64.0,Action::BuilderSelect(id));}
+}
+
+// Only effects that remain accurate in a few words belong beside the total.
+fn brief_effect(id:usize)->Option<&'static str>{Some(match data::ACTIVATIONS[id].name{
+ "Attack Up (S)"=>"Raw attack +10","Attack Up (M)"=>"Raw attack +15","Attack Up (L)"=>"Raw attack +20",
+ "Attack Down (S)"=>"Raw attack -5","Attack Down (M)"=>"Raw attack -10","Attack Down (L)"=>"Raw attack -15",
+ "Critical Eye +1"=>"Affinity +10%","Critical Eye +2"=>"Affinity +20%","Critical Eye +3"=>"Affinity +30%",
+ "Critical Eye -1"=>"Affinity -5%","Critical Eye -2"=>"Affinity -10%","Critical Eye -3"=>"Affinity -15%",
+ "Weakness Exploit"=>"Weak-point affinity +50%","Critical Boost"=>"Raw criticals ×1.4",
+ "Health +20"=>"Max HP +20","Health +50"=>"Max HP +50","Health -10"=>"Max HP -10","Health -30"=>"Max HP -30",
+ "Earplugs"=>"Blocks small roars","HG Earplugs"=>"Blocks all roars","Tremor Res"=>"Negates tremors","Speed Sharpening"=>"One-stroke sharpening",_=>return None})}
+fn skill_details(c:&Canvas,id:usize,mut y:f32)->f32{
+ let mut buf=[0;4096];let native=crate::skill_text::unpack(data::SKILL_TEXT,data::SKILL_BLOCKS,data::NATIVE_EFFECTS[id],&mut buf).unwrap_or("");
+ let n=c.paragraph(563.0,y,657.0,native,MUTED,11.0,0,8);y+=n as f32*15.0+3.0;
+ let tree=data::ACTIVATIONS[id].tree;
+ for (i,a)in data::ACTIVATIONS.iter().enumerate().filter(|(_,a)|a.tree==tree&&(a.points>0||data::ACTIVATIONS[id].points<0)){let mut label=Text::new();let _=write!(label,"{} pts - {}: ",a.points,a.name);let width=crate::game_ui::width(10.0,label.str());c.text(563.0,y,label.str(),GOLD,10.0);let mut effects=[0;4096];let text=brief_effect(i).unwrap_or_else(||skill_effect(i,&mut effects));let n=c.paragraph(563.0+width,y,657.0-width,text,MUTED,10.0,0,12);y+=n as f32*14.0;}
+ y+5.0
+}
+
+fn result_jewels(c:&Canvas,r:&crate::set_solver::Solution,slot:usize,y:f32,total:u8,used:u8,torso:i16){
+ if total==0{return;}
+ let placements=&r.jewels[..r.jewel_count as usize];let count=placements.iter().filter(|p|p.gear as usize==slot).count();let mut widths=[0.0f32;3];
+ for (i,p)in placements.iter().filter(|p|p.gear as usize==slot).enumerate(){let d=&data::DECO[builder::jewel_id(p.jewel as usize)];let mut width=crate::game_ui::width(10.0,catalog::ENTRIES[d.entry as usize].name).max(d.slots as f32*19.0);
+  for &(tree,value)in &data::POINTS[d.skill as usize..d.skill as usize+d.skill_count as usize]{let mut points=Text::new();let _=write!(points,"{} {:+}",data::TREE_NAMES[tree as usize],value);if slot==1&&torso>0{let _=write!(points," {:+} (Torso Up)",i16::from(value)*torso);}width=width.max(crate::game_ui::width(9.0,points.str()));}widths[i]=width+12.0;
+ }
+ if total>used{widths[count]=(total-used)as f32*19.0+12.0;}let sum=widths.iter().sum::<f32>();if sum>210.0{for width in &mut widths{*width*=210.0/sum;}}let mut x=302.0;let mut group=0;
+ for p in placements.iter().filter(|p|p.gear as usize==slot){let d=&data::DECO[builder::jewel_id(p.jewel as usize)];let width=widths[group];set_slots(c,x,y-1.0,d.slots,d.slots);
+  c.clip(x,y+15.0,width-4.0,14.0);c.text(x,y+16.0,catalog::ENTRIES[d.entry as usize].name,TEXT,10.0);c.endclip();
+  for (i,&(tree,value))in data::POINTS[d.skill as usize..d.skill as usize+d.skill_count as usize].iter().enumerate(){let mut points=Text::new();let _=write!(points,"{} {:+}",data::TREE_NAMES[tree as usize],value);if slot==1&&torso>0{let _=write!(points," {:+} (Torso Up)",i16::from(value)*torso);}c.clip(x,y+30.0+i as f32*12.0,width-4.0,12.0);c.text(x,y+31.0+i as f32*12.0,points.str(),MUTED,9.0);c.endclip();}x+=width;group+=1;
+ }
+ if total>used{set_slots(c,x,y-1.0,total-used,0);}
 }
 
 fn result(c:&Canvas){
- builder::refresh_summary();let s=builder::state();let Some(r)=s.results.get(s.result).filter(|_|s.result<s.count).and_then(|r|r.as_ref())else{c.paragraph(34.0,226.0,1195.0,s.status,TEXT,20.0,0,4);action_button(c,810.0,690.0,433.0,"Search / resume",18,0,0);return;};
- let mut head=Text::new();let _=write!(head,"Build {} / {}   {} active skills   {:.1} / 60s",s.result+1,s.count,s.active_count,s.search.elapsed);c.text(32.0,169.0,"←",GOLD,21.0);c.text(63.0,169.0,head.str(),CYAN,21.0);
- c.hit(28.0,162.0,32.0,32.0,Action::BuilderResult(s.result.saturating_sub(1)));c.hit(1160.0,162.0,85.0,32.0,Action::BuilderResult((s.result+1).min(s.count-1)));
- c.text(1188.0,170.0,"→",GOLD,21.0);let mut progress=Text::new();let _=write!(progress,"{}   {} steps   {} / 5 skill variations",s.status,s.visited,s.search.variations);c.text(34.0,194.0,progress.str(),MUTED,11.0);let(capacity,used)=builder::slots();c.card(28.0,207.0,620.0,447.0,false);c.card(665.0,207.0,581.0,447.0,false);
- c.text(42.0,214.0,"Pieces, sockets & jewels",GOLD,17.0);let focus=prompt(c,8,680.0,210.0);c.text(680.0+focus,214.0,"Skills from this build",GOLD,17.0);
+ builder::refresh_summary();let s=builder::state();let Some(r)=s.results.get(s.result).filter(|_|s.result<s.count).and_then(|r|r.as_ref())else{c.paragraph(34.0,210.0,1195.0,s.status,TEXT,20.0,0,4);let mut progress=Text::new();let _=write!(progress,"{:.1} / 60s - {} steps - {}",s.search.elapsed,s.visited,builder::stage());c.text(35.0,325.0,progress.str(),MUTED,16.0);action_button(c,810.0,690.0,433.0,"Pause / continue search",18,0,0);return;};
+ if !s.skills&&s.piece==7{c.rect(59.0,125.0,1025.0,27.0,0xff274653);}
+ let mut head=Text::new();let _=write!(head,"Build {} / {}   {} active skills   {:.1} / 60s",s.result+1,s.count,s.active_count,s.search.elapsed);prompt(c,6,30.0,125.0);c.text(63.0,129.0,head.str(),CYAN,21.0);
+ c.hit(28.0,124.0,32.0,32.0,Action::BuilderResult(s.result.saturating_sub(1)));c.hit(1160.0,124.0,85.0,32.0,Action::BuilderResult((s.result+1).min(s.count-1)));
+ prompt(c,7,1188.0,125.0);let mut progress=Text::new();let _=write!(progress,"{}   {} steps   {} / 5 {}",s.status,s.visited,s.search.variations,if builder::automatic_damage(){"damage variations"}else{"skill variations"});c.text(34.0,154.0,progress.str(),MUTED,11.0);let(capacity,used)=builder::slots();c.card(28.0,167.0,500.0,487.0,false);c.card(545.0,167.0,701.0,487.0,false);
+ c.text(42.0,174.0,"Pieces, sockets & jewels",GOLD,17.0);c.text(563.0,174.0,"Build status",GOLD,17.0);
  let mut defense=0;let mut missing=0;
- for slot in 0..7{let y=246.0+slot as f32*57.0;let mut name=Text::new();let label=if slot<5{crate::armor::SLOTS[slot]}else if slot==5{"Charm"}else{"Weapon"};if !s.skills&&s.piece==slot{c.rect(38.0,y-4.0,600.0,52.0,0xff274653);}
-  c.text(42.0,y,label,MUTED,12.0);
-  let owned=if slot<5{let Some(id)=builder::armor_id(slot)else{continue;};let a=&crate::armor_data::ARMOR[id];defense+=u32::from(a.defense);let owned=builder::owns(id);if !owned{missing+=1;}let _=write!(name,"{}",a.name);owned}else if slot==5{if r.charm==0{let _=write!(name,"No charm required");}else{let a=&player::snapshot().charms[r.charm as usize-1];for(i,k)in a.skills.iter().filter(|s|s.tree!=0).enumerate(){let _=write!(name,"{}{} {:+}",if i==0{""}else{" / "},data::TREE_NAMES[k.tree as usize],k.points);}}true}else{let _=write!(name,"{}",bench::WEAPONS[s.priority.map_or(14,|p|p.weapon)as usize]);true};
-  c.clip(98.0,y-3.0,405.0,25.0);c.text(100.0,y,name.str(),TEXT,15.0);c.endclip();c.text(506.0,y,if slot==6{"Profile"}else if owned{"Owned"}else{"Missing"},if owned{0xff9ecfb6}else{GOLD},12.0);set_slots(c,572.0,y,capacity[slot],used[slot]);
-  let mut jewels=Text::new();for p in r.jewels[..r.jewel_count as usize].iter().filter(|p|p.gear as usize==slot){let d=&data::DECO[builder::jewel_id(p.jewel as usize)];if !jewels.str().is_empty(){let _=write!(jewels," / ");}let _=write!(jewels,"{}",catalog::ENTRIES[d.entry as usize].name);}
-  c.paragraph(100.0,y+23.0,525.0,if jewels.str().is_empty(){if capacity[slot]==0{"No sockets"}else{"Empty sockets"}}else{jewels.str()},MUTED,11.0,0,2);if slot<5{if let Some(id)=builder::armor_id(slot){c.hit(40.0,y-4.0,594.0,52.0,Action::Armor(id));}}if slot<6{c.line(40.0,y+50.0,634.0,y+50.0,EDGE);}
+ let torso=(0..5).filter(|&slot|slot!=1).filter_map(builder::armor_id).filter(|&id|{let a=&crate::armor_data::ARMOR[id];crate::armor_data::SKILLS[a.skill as usize..a.skill as usize+a.skill_count as usize].iter().any(|&(t,v)|data::ARMOR_TREES[t as usize]==data::TORSO_UP&&v>0)}).count()as i16;
+ let equipped=s.equipped_weapon.filter(|&(node,element,status,slots)|s.priority.is_some_and(|p|crate::world::TREE[node].kind==p.weapon&&p.element==element&&p.status==status&&s.weapon_slots==slots)).map(|(node,_,_,_)|node);
+ for slot in 0..7{let y=206.0+slot as f32*(57.0+40.0/6.0);let mut name=Text::new();
+  if !s.skills&&s.piece==slot{c.rect(38.0,y-4.0,480.0,58.0,0xff274653);}
+  if slot<5{c.sprite(crate::ui_pixels::ARMOR_ICONS[slot],42.0,y+8.0,26.0);}else if slot==6{c.icon(s.priority.map_or(0,|p|p.weapon.min(13))as usize,42.0,y+8.0,26.0);}else{c.sprite(crate::ui_pixels::TALISMAN,42.0,y+8.0,26.0);}
+  if slot<5{let Some(id)=builder::armor_id(slot)else{continue;};let a=&crate::armor_data::ARMOR[id];defense+=u32::from(a.defense);let owned=builder::owns(id);if !owned{missing+=1;}
+   c.clip(78.0,y-3.0,154.0,20.0);c.text(80.0,y,a.name,TEXT,14.0);c.endclip();
+   let mut defense_label=Text::new();let _=write!(defense_label,"Def {}",a.defense);c.text(237.0,y+2.0,defense_label.str(),MUTED,11.0);
+   let mut rarity=Text::new();let _=write!(rarity,"{} R{}",if a.rarity<=3{"LR"}else if a.rarity<=7{"HR"}else if a.rarity==11{"EX"}else{"G"},a.rarity);c.text(237.0,y+15.0,rarity.str(),MUTED,10.0);
+   c.text(237.0,y+28.0,if owned{"Owned"}else if crate::wishlist::contains(crate::wishlist::ARMOR_BASE+id,0){"Wishlisted"}else{"Missing"},if owned{0xff9ecfb6}else{GOLD},8.0);
+   for (i,&(t,v))in crate::armor_data::SKILLS[a.skill as usize..a.skill as usize+a.skill_count as usize].iter().enumerate(){let mut points=Text::new();let tree=data::ARMOR_TREES[t as usize];if tree==data::TORSO_UP{let _=write!(points,"+1 chest copy");}else{let _=write!(points,"{} {:+}",data::TREE_NAMES[tree as usize],v);if slot==1&&torso>0{let _=write!(points," {:+} (Torso Up)",i16::from(v)*torso);}}c.text(80.0,y+23.0+i as f32*if a.skill_count>3{8.0}else{11.0},points.str(),MUTED,if a.skill_count>3{8.0}else{10.0});}
+   c.hit(40.0,y-4.0,474.0,58.0,Action::Armor(id));
+  }else if slot==5{if r.charm==0{c.text(80.0,y+16.0,"No charm required",TEXT,14.0);}else{let a=&player::snapshot().charms[r.charm as usize-1];let n=a.skills.iter().filter(|k|k.tree!=0).count();
+    for (i,k)in a.skills.iter().filter(|k|k.tree!=0).enumerate(){name=Text::new();let _=write!(name,"{} {:+}",data::TREE_NAMES[k.tree as usize],k.points);c.clip(78.0,y-3.0,128.0,60.0);c.text(80.0,y+if n>1{7.0+i as f32*20.0}else{17.0},name.str(),TEXT,12.0);c.endclip();}
+    if let Some((page,pages,row,column))=player::box_location(a.box_index,player::snapshot().capacity){let mut loc=Text::new();let _=write!(loc,"Box Page {}/{}",page,pages);c.text(211.0,y+11.0,loc.str(),MUTED,10.0);loc=Text::new();let _=write!(loc,"Row {} - Col {}",row,column);c.text(211.0,y+26.0,loc.str(),MUTED,10.0);}
+   }
+  }else{if let Some(node)=equipped{let w=&crate::world::TREE[node];let _=write!(name,"{} Lv{}",w.name,w.level);}else{let _=write!(name,"{}",bench::WEAPONS[s.priority.map_or(14,|p|p.weapon)as usize]);}c.clip(78.0,y-3.0,205.0,20.0);c.text(80.0,y,name.str(),TEXT,14.0);c.endclip();
+   c.text(80.0,y+18.0,if equipped.is_some(){"Equipped"}else{"Profile"},0xff9ecfb6,10.0);
+   if let Some(node)=equipped{let w=&crate::world::TREE[node];let affinity=crate::weapon_data::WEAPONS[node].stats.iter().find(|&&(key,_)|key=="Affinity").map_or("Unknown",|&(_,value)|value);let mut stats=Text::new();let _=write!(stats,"Base attack {} - Affinity {}",w.attack,affinity);c.paragraph(80.0,y+32.0,202.0,stats.str(),MUTED,10.0,0,2);}
+  }
+  result_jewels(c,r,slot,y,capacity[slot],used[slot],torso);if slot<6{c.line(40.0,y+56.0,514.0,y+56.0,EDGE);}
  }
- let mut buf=[0;4096];let start=s.skill_row/builder::POINTS_PAGE*builder::POINTS_PAGE;let mut y=246.0;
- for(i,&tree)in s.skill_rows[..s.skill_count].iter().enumerate().skip(start).take(builder::POINTS_PAGE){let points=s.totals.points[tree as usize];let active=builder::activation(tree,points);let h=if active.is_some(){67.0}else{35.0};if s.skills&&i==s.skill_row{c.rect(675.0,y-3.0,559.0,h,0xff274653);}
-  let threshold=active.map(|id|data::ACTIVATIONS[id].points).unwrap_or(if points<0{-10}else{10});let mut line=Text::new();let _=write!(line,"{}  {} / {}",if active.is_some(){builder::skill_name(tree)}else{data::TREE_NAMES[tree as usize]},points,threshold);
-  c.clip(681.0,y-1.0,545.0,h-1.0);c.text(683.0,y,line.str(),if points<0{0xff8888ee}else if active.is_some(){TEXT}else{MUTED},16.0);if let Some(id)=active{c.paragraph(683.0,y+23.0,538.0,skill_effect(id,&mut buf),MUTED,12.0,0,2);c.hit(675.0,y,559.0,h,Action::BuilderEffect(id));}c.endclip();y+=h;
+ let expanded=crate::set_offense::effective_points(&s.totals.points);let effective=expanded.as_ref().unwrap_or(&s.totals.points);
+ let mut stats_y=206.0;
+ if let Some(node)=equipped{let w=&crate::world::TREE[node];let affinity=crate::weapon_data::WEAPONS[node].stats.iter().find(|&&(k,_)|k=="Affinity").and_then(|&(_,v)|v.trim_end_matches('%').parse::<i16>().ok());let sharp=if w.kind<11{crate::set_efr::best_sharpness(&w.sharp,effective[35])}else{None};
+  if let Some(affinity)=affinity.filter(|_|(w.kind>=11||sharp.is_some())&&expanded.is_some()){
+   let e=crate::set_efr::estimate(w.attack,affinity,sharp,effective);let mut text=Text::new();let _=write!(text,"Set raw {:.0}   Affinity {}%",e.raw,e.affinity);c.text(563.0,206.0,text.str(),TEXT,14.0);
+   text=Text::new();let _=write!(text,"Raw EFR {:.1}   -   Weak-point EFR {:.1}",e.efr,e.weak_efr);c.text(563.0,230.0,text.str(),GOLD,16.0);
+   let mut element_y=255.0;
+   if let Some(base)=s.equipped_metrics{
+    text=Text::new();let _=write!(text,"Equipped EFR {:.1} - Weak-point {:.1}",base.raw,base.weak_raw);c.text(563.0,element_y,text.str(),MUTED,12.0);element_y+=19.0;
+    text=Text::new();if base.raw>0.0&&base.weak_raw>0.0{let _=write!(text,"Change {:+.1} ({:+.1}%) - Weak-point {:+.1} ({:+.1}%)",e.efr-base.raw,(e.efr/base.raw-1.0)*100.0,e.weak_efr-base.weak_raw,(e.weak_efr/base.weak_raw-1.0)*100.0);}else{let _=write!(text,"Change {:+.1} - Weak-point {:+.1}",e.efr-base.raw,e.weak_efr-base.weak_raw);}c.text(563.0,element_y,text.str(),if e.weak_efr>=base.weak_raw{0xff9ecfb6}else{0xff8888ee},12.0);element_y+=22.0;
+   }
+
+   for &(key,value)in crate::weapon_data::WEAPONS[node].stats{let tree=match key{"Fire"=>27,"Water"=>28,"Thunder"=>29,"Ice"=>30,"Dragon"=>31,_=>continue};let Some(base)=value.parse::<u16>().ok().filter(|&v|v>0)else{continue;};
+    let elem=crate::set_efr::element(base,tree,w.kind,sharp,e.affinity,e.weak_affinity,effective);if let Some(icon)=crate::ui_pixels::stat(key){c.sprite(icon,563.0,element_y-2.0,18.0);}text=Text::new();let _=write!(text,"{} {:.0} - Effective {:.1} - Weak-point {:.1}",key,elem.value,elem.effective,elem.weak_effective);c.text(587.0,element_y,text.str(),GOLD,13.0);element_y+=23.0;
+   }
+
+   text=Text::new();let _=write!(text,"{} - unbuffed - Affinity on weak points: {}%",sharp.map_or("Before ammo modifiers",|i|["Max red","Max orange","Max yellow","Max green","Max blue","Max white","Max purple"][i as usize]),e.weak_affinity);c.text(563.0,element_y,text.str(),MUTED,11.0);c.text(563.0,element_y+18.0,"Separate estimates; before attack modifiers / hitzones. No items or arts.",MUTED,10.0);stats_y=element_y+61.0;
+  }else{c.text(563.0,206.0,if expanded.is_none(){"EFR unavailable: this skill interaction is unverified."}else{"EFR unavailable: weapon affinity or sharpness is unknown."},MUTED,12.0);stats_y=254.0;}
+ }else{c.text(563.0,206.0,"EFR needs a matching equipped weapon, not a generic profile.",MUTED,12.0);stats_y=254.0;}
+ c.line(561.0,stats_y-29.0,1232.0,stats_y-29.0,EDGE);c.text(563.0,stats_y-22.0,"Skills",GOLD,12.0);
+ let start=s.skill_row/builder::POINTS_PAGE*builder::POINTS_PAGE;let mut y=stats_y;c.clip(555.0,stats_y-3.0,679.0,603.0-stats_y);
+ for(i,&tree)in s.skill_rows[..s.skill_count].iter().enumerate().skip(start).take(builder::POINTS_PAGE){let points=s.totals.points[tree as usize];let active=builder::activation(tree,points);let torso=tree==data::TORSO_UP&&points>0;let enabled=active.is_some()||torso;let height=if enabled{26.0}else{20.0};let focused=s.skills&&i==s.skill_row;if c.hovered(555.0,y,679.0,if focused&&enabled{60.0}else{height})&&!focused{c.action.set(Action::BuilderFocus(i));}
+  let threshold=active.map(|id|data::ACTIVATIONS[id].points).unwrap_or(if points<0{-10}else{10});let mut line=Text::new();if torso{let _=write!(line,"Torso Up - chest skill copy");}else{let _=write!(line,"{}  {} / {}",if active.is_some(){builder::skill_name(tree)}else{data::TREE_NAMES[tree as usize]},points,threshold);}
+  if focused{c.rect(555.0,y-3.0,679.0,height,0xff274653);}c.text(563.0,y,line.str(),if !enabled{0xff929292}else if points<0{0xff8888ee}else{TEXT},if enabled{16.0}else{12.0});
+  if let Some(id)=active{c.hit(555.0,y,679.0,26.0,Action::BuilderEffect(id));if let Some(effect)=brief_effect(id){let x=563.0+crate::game_ui::width(16.0,line.str())+18.0;c.text(x,y+3.0,effect,MUTED,11.0);}}y+=height;
+  if focused&&enabled{if let Some(id)=active{y=skill_details(c,id,y);}else if torso{c.paragraph(563.0,y,657.0,"Copies the chest's skill points, including its decorations, once per Torso Up piece.",MUTED,11.0,0,2);y+=34.0;}}
  }
- let mut points=Text::new();let _=write!(points,"All {} skill trees   Rows {}-{}",s.skill_count,start+1,(start+builder::POINTS_PAGE).min(s.skill_count));c.text(682.0,617.0,points.str(),MUTED,12.0);c.hit(665.0,207.0,581.0,28.0,Action::BuilderSkills);button(c,1110.0,610.0,53.0,"<",14,0,false);button(c,1171.0,610.0,53.0,">",14,1,false);
+ c.endclip();
+ if s.skill_count>builder::POINTS_PAGE{button(c,1012.0,610.0,102.0,"Previous",14,0,false);button(c,1124.0,610.0,102.0,"Next",14,1,false);}
  let mut summary=Text::new();let _=write!(summary,"Base defense {}   Sockets {} / {} used   {} armor pieces missing",defense,used.iter().map(|&v|u32::from(v)).sum::<u32>(),capacity.iter().map(|&v|u32::from(v)).sum::<u32>(),missing);c.text(33.0,665.0,summary.str(),MUTED,14.0);
- if bench::state().nav.screen==Screen::SavedDetail{button(c,30.0,694.0,177.0,"Rename",7,bench::state().selected_saved,false);button(c,220.0,694.0,177.0,"Search to revalidate",13,0,false);}else{action_button(c,30.0,694.0,177.0,"Save build",5,0,6);action_button(c,220.0,694.0,177.0,"Compare",11,0,7);}
- action_button(c,410.0,694.0,360.0,"Add missing armor to wishlist",19,0,9);action_button(c,810.0,694.0,433.0,"Pause / continue search",18,0,0);
- c.text(33.0,734.0,if !bench::state().notice.is_empty(){bench::state().notice}else if bench::state().saved_context{"Saved loadout: run search to revalidate availability."}else if crate::set_unlock::planning(){"Planning override: recipe and quest unlock flags are unverified."}else if builder::unverified(){"Some equipment availability is unverified."}else{"Native progression availability verified."},GOLD,12.0);
+ if bench::state().nav.screen==Screen::SavedDetail{button(c,30.0,694.0,177.0,"Rename",7,bench::state().selected_saved,false);button(c,220.0,694.0,177.0,"Search to revalidate",13,0,false);}else{action_button(c,30.0,694.0,367.0,"Save build",5,0,8);}
+ let pending=builder::pending_wishes();let mut wish=Text::new();if missing==0{let _=write!(wish,"All armor owned");}else if pending==0{let _=write!(wish,"Missing armor already wishlisted");}else{let _=write!(wish,"Add {} missing armor",pending);}action_button(c,410.0,694.0,360.0,wish.str(),19,0,9);action_button(c,810.0,694.0,433.0,"Pause / continue search",18,0,0);
+ let mut report=Text::new();if let Some((added,listed,owned,failed))=s.wish_report{let _=write!(report,"{}: {} added, {} already listed, {} owned.",if failed{"Wishlist save failed"}else{"Wishlist"},added,listed,owned);}
+ c.text(33.0,734.0,if !report.str().is_empty(){report.str()}else if !bench::state().notice.is_empty(){bench::state().notice}else if bench::state().saved_context{"Saved loadout: run search to revalidate availability."}else if crate::set_unlock::planning(){"Planning override: recipe and quest unlock flags are unverified."}else if builder::unverified(){"Some equipment availability is unverified."}else{"Native progression availability verified."},GOLD,12.0);
 }
 
 fn setting_row(c:&Canvas,y:f32,label:&str,value:&str,row:usize,selected:bool,dropdown:bool){

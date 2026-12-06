@@ -8,6 +8,7 @@ const BG:u32=0xff16120e;const PANEL:u32=0xff181614;const EDGE:u32=0xff62584b;con
 struct Canvas{desktop:bool,d:imgui::DrawList,f:*mut forge::sys::imgui::ImFont,s:f32,x:f32,y:f32,click:Option<(f32,f32)>,action:Cell<Action>}
 impl Canvas{
  fn hit(&self,x:f32,y:f32,w:f32,h:f32,a:Action){if let Some((mx,my))=self.click{let p=self.v(x,y);if mx>=p.x&&mx<p.x+w*self.s&&my>=p.y&&my<p.y+h*self.s{self.action.set(a);}}}
+ fn hovered(&self,x:f32,y:f32,w:f32,h:f32)->bool{let io=imgui::get_io();let m=io.MousePos;let p=self.v(x,y);self.desktop&&(io.MouseDelta.x!=0.0||io.MouseDelta.y!=0.0||io.MouseClicked[0])&&m.x>=p.x&&m.x<p.x+w*self.s&&m.y>=p.y&&m.y<p.y+h*self.s}
  fn v(&self,x:f32,y:f32)->ImVec2{ImVec2{x:self.x+x*self.s,y:self.y+y*self.s}}
  fn rect(&self,x:f32,y:f32,w:f32,h:f32,c:u32){self.d.add_rect_filled(self.v(x,y),self.v(x+w,y+h),c,1.0*self.s);}
  fn line(&self,x:f32,y:f32,x2:f32,y2:f32,c:u32){self.d.add_line(self.v(x,y),self.v(x2,y2),c,self.s);}
@@ -410,7 +411,7 @@ fn quest_candidates(c:&Canvas){
  c.text(225.0,707.0,"Alternatives are not additional requirements. Whole units supply points.",MUTED,16.0);
 }
 
-fn skill_effect(id:usize,buffer:&mut[u8;4096])->&str{use super::set_data as data;let Some(&(offset,len))=data::EFFECTS.get(id)else{return "";};let Some(encoded)=data::EFFECT_TEXT.get(offset as usize..offset as usize+len as usize)else{return "";};super::skill_text::decode(encoded,data::EFFECT_PAIRS,buffer).unwrap_or("Effect data unavailable")}
+fn skill_effect(id:usize,buffer:&mut[u8;4096])->&str{use super::set_data as data;let Some(&key)=data::EFFECTS.get(id)else{return "";};super::skill_text::unpack(data::SKILL_TEXT,data::SKILL_BLOCKS,key,buffer).unwrap_or("Effect data unavailable")}
 fn set_slots(c:&Canvas,x:f32,y:f32,total:u8,used:u8){for i in 0..total{let left=x+i as f32*19.0;c.sprite(super::ui_pixels::SLOT,left,y,17.0);if i<used{c.rect(left+6.0,y+6.0,5.0,5.0,GOLD);}}}
 fn armor_set_overview(c:&Canvas,u:&Ui,id:usize){use super::{armor,set_builder,set_data};let a=&super::armor_data::ARMOR[id];let set=armor::summary(id);
  c.card(534.0,178.0,268.0,452.0,false);c.text(550.0,194.0,"Full set stats",CYAN,18.0);let mut defense=Text::new();let _=write!(defense,"{} / {} max",set.defense,set.max_defense);c.text(550.0,228.0,"Defense",MUTED,14.0);c.text(650.0,228.0,defense.str(),TEXT,14.0);c.text(550.0,252.0,["Blademaster","Gunner","Both"][a.hunter as usize],TEXT,16.0);

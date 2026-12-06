@@ -91,7 +91,7 @@ pub fn armor_rank_allowed(rarity:u8,hr:Option<u16>,hub_override:u8)->bool{
  if hub_override==255{hr.is_some_and(|hr|hr>=8)}else{(8..=11).contains(&hub_override)}
 }
 
-#[cfg(not(test))]mod live{
+#[cfg(all(not(test),not(feature="ui-preview")))]mod live{
  use super::*;use core::{cell::UnsafeCell,mem,ptr};use crate::{quest,quest_data,set_data};
  const ITEMS:usize=4096;
  struct State{valid:bool,plan:bool,village:u8,guild:u8,save:u32,gc:u32,actor:u32,progress:usize,materials:[Option<bool>;ITEMS]}
@@ -194,4 +194,6 @@ pub fn armor_rank_allowed(rarity:u8,hr:Option<u16>,hub_override:u8)->bool{
   }))
  }
 }
-#[cfg(not(test))]pub use live::*;
+#[cfg(all(not(test),not(feature="ui-preview")))]pub use live::*;
+#[cfg(feature="ui-preview")]#[path="set_preview_unlock.rs"]mod preview;
+#[cfg(feature="ui-preview")]pub use preview::*;

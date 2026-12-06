@@ -43,3 +43,24 @@ pub fn decode<'a>(encoded:&[u8],pairs:&[(u8,u8);256],out:&'a mut [u8])->Option<&
  #[test]fn expands_nested_pairs_and_preserves_utf8(){let mut pairs=[(0,0);256];pairs[1]=(b'a',b'b');pairs[2]=(1,b'c');let mut out=[0;12];assert_eq!(decode(&[2,0xc3,0xa9],&pairs,&mut out),Some("abcé"));assert_eq!(decode(&[2,2,2,2,2],&pairs,&mut out),None);}
  #[test]fn rejects_corrupt_cycles(){let mut pairs=[(0,0);256];pairs[1]=(1,1);assert_eq!(decode(&[1],&pairs,&mut[0;32]),None);}
 }
+
+/// Decode just the restart blocks covering one caption. Bounded stack, no heap.
+pub fn unpack<'a>(blob:&[u8],blocks:&[u32],location:u32,out:&'a mut[u8])->Option<&'a str>{
+ let start=(location>>12)as usize;let len=(location&4095)as usize;if len>out.len(){return None;}if len==0{return Some("");}
+ let end=start.checked_add(len)?;let mut history=[0u8;16384];let mut copied=0;
+ for block in start/32768..=(end-1)/32768{let base=block*32768;let data=blob.get(*blocks.get(block)?as usize..*blocks.get(block+1)?as usize)?;let limit=(end-base).min(32768);let mut pos=0;let mut cursor=0;
+  while pos<limit{let token=*data.get(cursor)?;cursor+=1;let count=if token<128{usize::from(token)+1}else{usize::from(token&127)+3};let distance=if token<128{0}else{let d=usize::from(u16::from_le_bytes([*data.get(cursor)?,*data.get(cursor+1)?]));cursor+=2;if d==0||d>pos||d>history.len(){return None;}d};
+   for _ in 0..count{if pos>=limit{break;}let value=if distance==0{let b=*data.get(cursor)?;cursor+=1;b}else{history[(pos-distance)&16383]};history[pos&16383]=value;if base+pos>=start{*out.get_mut(copied)?=value;copied+=1;}pos+=1;}
+  }
+ }
+ core::str::from_utf8(out.get(..copied)?).ok()
+}
+#[cfg(test)]mod unpack_tests{
+ use super::*;
+ #[test]fn literal_overlap_and_subrange(){let b=[2,b'a',b'b',b'c',131,3,0];let mut out=[0;32];assert_eq!(unpack(&b,&[0,7],9,&mut out),Some("abcabcabc"));assert_eq!(unpack(&b,&[0,7],(2<<12)|5,&mut out),Some("cabca"));}
+ #[test]fn malformed_stream_is_rejected(){let mut out=[0;8];assert_eq!(unpack(&[128,0,0],&[0,3],3,&mut out),None);assert_eq!(unpack(&[0],&[0,1],1,&mut out),None);assert_eq!(unpack(&[0,255],&[0,2],1,&mut out),None);}
+}
+#[cfg(test)]mod block_boundary_tests{
+ use super::*;
+ #[test]fn caption_crosses_restart_and_ring_boundaries(){let mut b=Vec::new();for _ in 0..256{b.push(127);b.extend([b'a';128]);}let edge=b.len()as u32;b.extend([2,b'b',b'c',b'd']);let mut out=[0;32];assert_eq!(unpack(&b,&[0,edge,edge+4],(32766<<12)|5,&mut out),Some("aabcd"));assert_eq!(unpack(&[2,0xe7,0x8c,0xab],&[0,4],3,&mut out),Some("猫"));}
+}

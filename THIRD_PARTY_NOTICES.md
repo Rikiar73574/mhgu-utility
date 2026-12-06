@@ -50,3 +50,5 @@ need their own accurate content/provenance review before public distribution.
   translated from apmnnn/mhxx-rng. The upstream MIT notice is retained in
   `licenses/mhgu-rng-MIT.txt`. Slot thresholds were verified against native
   MHGU 1.4 data in a disposable instance. No game assets or saves are included.
+
+- Utility text uses an Open Sans subset, Copyright 2020 The Open Sans Project Authors, under SIL Open Font License 1.1. See `licenses/OpenSans-OFL.txt`.

@@ -104,7 +104,7 @@ with tempfile.TemporaryDirectory(prefix='compendium-set-builder-') as folder:
     n['preview']('native-set-builder-entry.png')
     out=press(1)
     assert 'Required skills (optional)'in out and 'Saved builds'in out and 'Navigation'not in out,out
-    assert any('3 owned charms'in t for t in out),out
+    assert any('3 Charms'in t for t in out),out
     # Dedicated tabs use LB/RB, retaining the ordinary Utility on Back.
     out=press(1<<7);assert 'Set Builder settings'in out,out
     ctrl=[True]
@@ -178,7 +178,7 @@ with tempfile.TemporaryDirectory(prefix='compendium-set-builder-') as folder:
             out=render()
             if any(t.startswith('Build 1 /')for t in out):break
         else:raise AssertionError(('No unconstrained recommendation',out))
-        assert 'Pieces, sockets & jewels'in out and 'Skills from this build'in out,out
+        assert 'Pieces, sockets & jewels'in out and 'Build status'in out,out
         n['preview']('native-set-builder-recommendations.png')
         assert not writes and bytes(u.mem_read(fixture,0x100000))==fixture_before
         print('PASS: no required skills finds native rendered recommendations; SVC clock executes; character memory unchanged')
@@ -189,7 +189,7 @@ with tempfile.TemporaryDirectory(prefix='compendium-set-builder-') as folder:
         if any(t.startswith('Build 1 /')for t in out):break
     else:raise AssertionError(('No build',out))
     press(1<<2)
-    out=render();assert 'Pieces, sockets & jewels'in out and 'Skills from this build'in out,out
+    out=render();assert 'Pieces, sockets & jewels'in out and 'Build status'in out,out
     assert 'Weapon'in out and 'Charm'in out and 'Missing'in out,out
     assert any('Acrobat'in t and '/ 10'in t for t in out),out
     # Prompts belong to their controls, with no detached footer legend.
@@ -206,7 +206,7 @@ with tempfile.TemporaryDirectory(prefix='compendium-set-builder-') as folder:
     print('PASS: dedicated navigation and complete result rendering',flush=True)
     # The visible gear/skill view must never enter the obsolete hidden jewel mode.
     for _ in range(5):press(1<<15)
-    out=press(1);assert 'Skills from this build'in out and 'Pieces, sockets & jewels'in out,out
+    out=press(1);assert 'Build status'in out and 'Pieces, sockets & jewels'in out,out
     out=press(2)
     for _ in range(5):press(1<<13)
     out=press(1);assert 'Crafting materials'in out,out

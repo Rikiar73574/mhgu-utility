@@ -275,3 +275,23 @@ fn priority_groups_are_user_assignments_not_fixed_category_names(){
  // An incompatible weapon skill remains irrelevant even with a custom group.
  p.groups[89]=1;assert_eq!(p.preference(89).0,0);
 }
+
+#[test]
+fn charm_dominance_checks_all_skills_slots_and_special_cases() {
+ let attack=|p:i8|[(18,p),(0,0)];
+ for weaker in 1..5{assert!(charm_dominates(0,attack(5),0,attack(weaker)));}
+ assert!(!charm_dominates(0,attack(5),1,attack(4)),"retain extra sockets");
+ assert!(!charm_dominates(0,attack(5),0,[(18,4),(40,2)]),"retain secondary skill");
+ assert!(charm_dominates(2,[(40,3),(18,5)],1,[(18,4),(40,2)]));
+ assert!(!charm_dominates(1,[(18,5),(40,-2)],1,attack(4)),"retain negative-skill alternatives");
+ assert!(!charm_dominates(0,[(204,5),(0,0)],0,[(204,4),(0,0)]),"special arithmetic stays exhaustive");
+ assert!(charm_dominates(1,attack(5),1,attack(5)),"identical charms deduplicate stably");
+}
+
+#[test]
+fn five_attack_only_charms_reduce_to_one_without_losing_tradeoffs(){
+ let mut charms=vec![(0,[(18,1),(0,0)]),(0,[(18,2),(0,0)]),(0,[(18,3),(0,0)]),(0,[(18,4),(0,0)]),(0,[(18,5),(0,0)])];
+ let mut ids=[0;8];let n=charm_frontier(charms.len(),&mut ids,|i|charms[i]);assert_eq!(&ids[..n],&[4]);
+ charms.extend([(1,[(18,4),(0,0)]),(0,[(18,4),(40,2)]),(0,[(18,5),(0,0)])]);
+ let n=charm_frontier(charms.len(),&mut ids,|i|charms[i]);assert_eq!(&ids[..n],&[4,5,6]);
+}

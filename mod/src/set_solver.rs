@@ -37,6 +37,8 @@ pub struct Jewel {
 
 /// Armor slots are head, chest, arms, waist, legs, in that order.
 pub trait Catalog {
+    /// Seed pruning may discard gear only if its unprojected benefits survive.
+    fn preserves_armor_extras(&self,_slot:usize,_better:u32,_worse:u32)->bool{true}
     fn armor_count(&self, slot: usize) -> u32;
     fn armor(&self, slot: usize, index: u32) -> Gear;
     fn charm_count(&self) -> u32;

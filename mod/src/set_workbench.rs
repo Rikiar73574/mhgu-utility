@@ -38,7 +38,7 @@ impl Navigation{
   if s.nav.screen!=Screen::Search||s.nav.renaming||s.nav.group.is_some(){let dropdown=s.nav.dropdown.is_some();s.nav.back();if !dropdown{s.row=0;}return true;}
   false
  }
- pub fn leave(u:&mut Ui){builder::browse();u.builder=false;u.tab=state().nav.return_tab;u.detail=usize::MAX;u.depth=0;u.len=0;u.selected=0;u.dirty=true;}
+ pub fn leave(u:&mut Ui){builder::pause();u.builder=false;u.tab=state().nav.return_tab;u.detail=usize::MAX;u.depth=0;u.len=0;u.selected=0;u.dirty=true;}
  fn save_preferences(p:saved::Preferences){if saved::set_preferences(p){mutable().notice="Settings saved. Start a new search to apply them.";}else{mutable().notice="Settings save failed; previous settings retained.";}}
  pub fn group_skills(group:u8,rows:&mut[u8;206])->usize{
   let p=profile();let mut classes=[0u8;206];
@@ -83,7 +83,7 @@ impl Navigation{
     if group.is_some(){if p&1!=0{open_dropdown(4);}}
     else{if p&1!=0{setting(state().row);}}true},
    Screen::Saved=>{let n=saved::entries().len();if p&(1<<15)!=0{mutable().row=(state().row+1).min(n.saturating_sub(1));}if p&(1<<13)!=0{mutable().row=state().row.saturating_sub(1);}if p&1!=0{open_saved(state().row);}if p&(1<<2)!=0{rename_start(u,state().row);}if p&(1<<5)!=0{remove(state().row);}true},
-   Screen::Search|Screen::SavedDetail=>{if !builder::state().show_results{return false;}if p&(1<<8)!=0{save_current();}if p&(1<<9)!=0{compare_current();}false},
+   Screen::Search|Screen::SavedDetail=>{if !builder::state().show_results{return false;}if p&((1<<8)|(1<<9))!=0{builder::browse_build(p&(1<<9)!=0);return true;}if p&(1<<4)!=0{save_current();return true;}false},
   }
  }
 }

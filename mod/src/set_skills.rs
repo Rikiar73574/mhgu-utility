@@ -183,3 +183,25 @@ impl PriorityProfile {
         next.iter().enumerate().filter(|(_,p)|**p!=i16::MAX).map(|(tree,&p)|{let(c,w)=self.activation_preference(tree as u8,p);let scale=if c==0{0}else{let at=self.order.iter().position(|&v|v==4-c).unwrap_or(3);[100000,1000,10,1][at]};scale*w*all.points[tree].max(0)as u32/p as u32}).sum()
     }
 }
+
+/// Componentwise dominance on complete raw charm skills, never just search goals.
+/// Negative/special skill arithmetic stays exhaustive. Equal charms keep one stable representative.
+pub fn charm_dominates(a_slots:u8,a:[(u8,i8);2],b_slots:u8,b:[(u8,i8);2])->bool{
+ if a_slots<b_slots||a.iter().chain(b.iter()).any(|&(t,p)|t!=0&&(p<0||t>=TORSO_UP)){return false;}
+ for &(tree,_) in a.iter().chain(b.iter()){
+  if tree==0{continue;}
+  let value=|rows:[(u8,i8);2]|rows.iter().filter(|&&(t,_)|t==tree).map(|&(_,p)|i16::from(p)).sum::<i16>();
+  if value(a)<value(b){return false;}
+ }true
+}
+
+/// Stable non-dominated owned indices; callers retain the original inventory.
+pub fn charm_frontier(count:usize,out:&mut[u16],at:impl Fn(usize)->(u8,[(u8,i8);2]))->usize{
+ assert!(count<=out.len()&&count<=u16::MAX as usize);let mut len=0;
+ for i in 0..count{let(bs,b)=at(i);
+  let dominated=(0..count).any(|j|{if i==j{return false;}let(a_slots,a)=at(j);
+   charm_dominates(a_slots,a,bs,b)&&(j<i||!charm_dominates(bs,b,a_slots,a))
+  });
+  if !dominated{out[len]=i as u16;len+=1;}
+ }len
+}

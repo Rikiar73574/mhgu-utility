@@ -12,6 +12,7 @@ PLUGIN_PATH = "romfs/nativeNX/plugins/hunters_compendium.nro"
 REQUIRED_FILES = {
     "README.md": "README.md",
     "LICENSE": "LICENSE",
+    "licenses/OpenSans-OFL.txt": "licenses/OpenSans-OFL.txt",
     "THIRD_PARTY_NOTICES.md": "RUNTIME_NOTICES.md",
     "licenses/MHGenDatabase-MIT.txt": "MHGenDatabase-LICENSE.txt",
     "licenses/Forge-RS-MIT.txt": "mod/link/LICENSE.forge-rs",

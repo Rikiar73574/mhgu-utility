@@ -168,7 +168,7 @@ BASE={
  'Capture Expert':'Capture reward count is at least 3 instead of 2-3. Does not improve individual item drop probabilities.',
  'Capture Master':'At least 3 capture rewards, plus a 2/3 chance for a fourth reward. Does not improve individual item drop probabilities.',
  'Torso Up':'Copies chest armor skill points, including chest jewels, once per equipped Torso Up piece. N copies give chest points x(N+1); does not copy Defense or resistances.',
- 'Skill +2':'+2 points to each OTHER skill tree with a nonzero positive total. Does not add points to absent trees or to itself.',
+ 'Skill +2':'+2 points to eligible skill trees represented in the set, including negative totals. Zero-total deviant trees need a nonzero equipment contribution. Can also activate Double Talisman.',
  'Double Talisman':'Talisman skill points x2, including decorations fitted in the talisman. Does not double armor/weapon jewels.',
 }
 
@@ -291,3 +291,47 @@ def pack(texts):
   if len(text.encode())>4096:raise ValueError('Skill effect exceeds decode buffer')
   locations[text]=(len(blob),len(row));blob.extend(row)
  return blob,pairs,[locations[t]for t in texts]
+
+
+def pack_blocks(texts):
+ """32-KiB restart blocks, 16-KiB LZ window; independently decodable captions."""
+ raw=bytearray();locations={}
+ for text in dict.fromkeys(texts):
+  b=text.encode();assert len(b)<4096
+  locations[text]=(len(raw)<<12)|len(b);raw.extend(b)
+ blob=bytearray();blocks=[]
+ for start in range(0,len(raw),32768):
+  blocks.append(len(blob));b=bytes(raw[start:start+32768]);history={};literal=bytearray();i=0
+  while i<len(b):
+   best=0;position=0
+   for j in history.get(b[i:i+3],[])[-96:]:
+    if i-j>16384:continue
+    n=3
+    while n<130 and i+n<len(b)and b[j+n]==b[i+n]:n+=1
+    if n>best:best=n;position=j
+   step=best if best>=4 else 1
+   if best>=4:
+    if literal:blob.append(len(literal)-1);blob.extend(literal);literal.clear()
+    blob.append(128+best-3);blob.extend((i-position).to_bytes(2,'little'))
+   else:
+    literal.append(b[i])
+    if len(literal)==128:blob.append(127);blob.extend(literal);literal.clear()
+   for k in range(i,i+step):history.setdefault(b[k:k+3],[]).append(k)
+   i+=step
+  if literal:blob.append(len(literal)-1);blob.extend(literal)
+ blocks.append(len(blob))
+ return blob,blocks,[locations[t]for t in texts]
+
+
+def unpack_blocks(blob,blocks,location):
+ start=location>>12;length=location&4095;result=bytearray()
+ for block in range(start//32768,(start+length-1)//32768+1)if length else []:
+  data=blob[blocks[block]:blocks[block+1]];raw=bytearray();i=0;limit=min(32768,start+length-block*32768)
+  while len(raw)<limit:
+   token=data[i];i+=1
+   if token<128:n=token+1;raw.extend(data[i:i+n]);i+=n
+   else:
+    n=(token&127)+3;distance=int.from_bytes(data[i:i+2],'little');i+=2
+    for _ in range(n):raw.append(raw[-distance])
+  result.extend(raw[max(0,start-block*32768):limit])
+ return result.decode()

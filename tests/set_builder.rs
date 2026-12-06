@@ -4,6 +4,8 @@
 #[path="../mod/src/set_skills.rs"]mod set_skills;
 #[path="../mod/src/set_focus.rs"]mod set_focus;
 #[path="../mod/src/set_builder.rs"]mod set_builder;
+#[path="../mod/src/set_efr.rs"]mod set_efr;
+#[path="../mod/src/set_offense.rs"]mod set_offense;
 #[derive(Default)]pub struct Ui{tab:usize,builder:bool,selected:usize,len:usize,detail:usize,dirty:bool,count:usize,results:[u16;8]}
 fn enter(_: &mut Ui,_:usize){}
 mod input{pub fn close(){}}
@@ -21,6 +23,7 @@ Armor{native:5,slot:0,hunter:2,gender:2,slots:3,skill:2,skill_count:2,defense:10
  pub const SKILLS:[(u8,i8);4]=[(0,10),(1,6),(0,20),(1,6)];
 }
 mod set_data{
+ pub const OFFENSE_COMPONENTS:&[(u8,u8,i8)]=&[];pub const KNOWN_COMPOUND_TREES:&[u8]=&[];
  pub const SKILL_PLUS:u8=204;pub const TALISMAN_BOOST:u8=205;pub const TORSO_UP:u8=203;
  pub const ARMOR_TREES:[u8;2]=[1,2];
  pub struct Activation{pub tree:u8,pub points:i8,pub name:&'static str}
@@ -34,7 +37,7 @@ mod set_data{
  pub const POINTS:[(u8,i8);7]=[(4,1),(2,2),(1,5),(1,-20),(2,10),(2,10),(3,-10)];
 }
 mod set_player{
- pub const MAX_EQUIPMENT:usize=1;
+ pub const MAX_EQUIPMENT:usize=2;
  #[derive(Clone,Copy)]pub struct Skill{pub tree:u8,pub points:i8}
  #[derive(Clone,Copy)]pub struct Charm{pub slots:u8,pub skills:[Skill;2]}
  #[derive(Clone,Copy)]pub struct Owned{pub slot:u8,pub native:u16}
@@ -63,6 +66,18 @@ fn production_adapter_fills_spare_slots_keeps_goals_charms_and_exposes_l3(){
   assert!(s.active_count<=previous,"results must always rank by most active skills");previous=s.active_count;
   saw_bonus|=s.totals.points[2]>=10;saw_upgrade|=s.totals.points[1]>=15;saw_late_charm|=r.charm==2;
   let(c,u)=set_builder::slots();assert!((0..7).all(|i|u[i]<=c[i]));
+ }
+ // Every published jewel must support a reached tier, not just partial points.
+ for result in 0..set_builder::state().count{
+  let r=set_builder::state().results[result].unwrap();
+  let signature=|r:&set_solver::Solution|{
+   let mut totals=[0i16;206];
+   for slot in 0..5{let a=&armor_data::ARMOR.iter().filter(|a|a.slot as usize==slot).nth(r.armor[slot]as usize).unwrap();for &(tree,p)in &armor_data::SKILLS[a.skill as usize..a.skill as usize+a.skill_count as usize]{totals[set_data::ARMOR_TREES[tree as usize]as usize]+=i16::from(p);}}
+   if r.charm>0{for sk in set_player::snapshot().charms[r.charm as usize-1].skills{totals[sk.tree as usize]+=i16::from(sk.points);}}
+   for place in &r.jewels[..r.jewel_count as usize]{let d=&set_data::DECO[set_builder::jewel_id(place.jewel as usize)];for &(tree,p)in &set_data::POINTS[d.skill as usize..d.skill as usize+d.skill_count as usize]{totals[tree as usize]+=i16::from(p);}}
+   set_skills::skill_signature(&totals,set_data::ACTIVATIONS.iter().map(|a|(a.tree,a.points)))
+  };
+  for at in 0..r.jewel_count as usize{let mut removed=r;let n=removed.jewel_count as usize;removed.jewels.copy_within(at+1..n,at);removed.jewel_count-=1;assert_ne!(signature(&r),signature(&removed),"inert jewel published: {:?}",r);}
  }
  assert!(saw_bonus&&saw_upgrade&&saw_late_charm);
  // Requesting both small tiers also accepts medium/large activations.
@@ -117,8 +132,8 @@ fn production_adapter_fills_spare_slots_keeps_goals_charms_and_exposes_l3(){
  set_builder::show_effect(usize::MAX);assert_eq!(set_builder::state().effect,None);
  set_builder::back(&mut ui);assert!(!set_builder::state().skills);
 
- // Browsing settings must stop preparation before it can become a background search.
- set_builder::start();assert!(set_builder::state().phase==set_builder::Phase::Preparing);set_builder::browse();assert!(set_builder::state().phase==set_builder::Phase::Paused);
+ // Browsing keeps preparation running; only an explicit pause stops it.
+ set_builder::start();assert!(set_builder::state().phase==set_builder::Phase::Preparing);set_builder::browse();assert!(set_builder::state().phase==set_builder::Phase::Preparing);set_builder::pause();assert!(set_builder::state().phase==set_builder::Phase::Paused);
  set_builder::run_toggle();for _ in 0..20_000{set_builder::tick();if set_builder::state().phase==set_builder::Phase::Complete{break;}}
  assert!(set_builder::state().count>0);set_builder::select_result(0);assert_eq!(set_builder::slots().0[6],0);
  // A later equipment/settings change cannot retroactively alter a retained build.
@@ -136,7 +151,7 @@ fn production_adapter_fills_spare_slots_keeps_goals_charms_and_exposes_l3(){
  assert!(decorated,"unconstrained searches must still try useful jewels");
  // Hidden and terminal adapter states never start a scheduling window.
  set_builder::open(&mut ui);set_builder::tick_with_clock(0.0,||panic!("hidden search read clock"));
- set_builder::start();set_builder::browse();set_builder::tick_with_clock(0.0,||panic!("paused search read clock"));
+ set_builder::start();set_builder::pause();set_builder::tick_with_clock(0.0,||panic!("paused search read clock"));
  set_builder::start();set_unlock::READY.store(false,std::sync::atomic::Ordering::Relaxed);
  set_builder::tick_with_clock(0.0,||panic!("unavailable search read clock"));
  assert!(set_builder::state().phase==set_builder::Phase::Unavailable);

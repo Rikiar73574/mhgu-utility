@@ -10,7 +10,7 @@ import sqlite3
 import struct
 from pathlib import Path
 from game_names import strings
-from skill_effects import descriptions, pack
+from skill_effects import build, descriptions, pack_blocks
 from paths import DATA, GENERATED, database
 
 THRESHOLDS = (-20, -15, -10, 10, 15, 20, 25)
@@ -43,6 +43,52 @@ def activations(rows, names):
                 raise ValueError('Activation name missing')
             result.append((tree, threshold, names[skill]))
     return sorted(result, key=lambda r: (r[0], r[1]))
+
+
+def offense_components(native, active):
+    """Native compound closure, restricted to generic-hit offensive leaves.
+
+    Component identities and activation tiers come from the owned game. The
+    allowlist describes the index's supported mechanics, not compound names.
+    Conditional, draw/shot-specific and sharpness-maintenance effects are
+    intentionally absent from this initial-sharpness, unbuffed reference.
+    """
+    _, compounds = build(native)
+    by_name = {name: (tree, threshold) for tree, threshold, name in active}
+    supported = {18, *range(27, 33), 35, 39, 70, 71, 74, 75, 76}
+
+    def leaves(name, trail=()):
+        if name in trail:
+            raise ValueError('Compound cycle: ' + name)
+        if name not in compounds:
+            if name not in by_name:
+                raise ValueError('Native component activation missing: ' + name)
+            return [by_name[name]]
+        return [leaf for child in compounds[name]
+                for leaf in leaves(child, trail + (name,))]
+
+    known, rows = [], []
+    for name in compounds:
+        tree, threshold = by_name[name]
+        if threshold != 10:
+            raise ValueError('Unexpected compound activation threshold')
+        known.append(tree)
+        strongest = {}
+        for leaf, tier in leaves(name):
+            if leaf in supported:
+                if tier <= 0:
+                    raise ValueError('Negative compound offense component')
+                strongest[leaf] = max(strongest.get(leaf, 0), tier)
+        rows.extend((tree, leaf, tier) for leaf, tier in sorted(strongest.items()))
+    return sorted(known), sorted(rows)
+
+
+def emit_offense_components(native, active):
+    known, rows = offense_components(native, active)
+    return ['// Native compound closure for the unbuffed offense index; shared leaves use strongest tier.',
+            'pub static KNOWN_COMPOUND_TREES:&[u8]=&[' + ','.join(map(str, known)) + '];',
+            'pub static OFFENSE_COMPONENTS:&[(u8,u8,i8)]=&[' +
+            ','.join(f'({a},{b},{c})' for a, b, c in rows) + '];']
 
 
 def facts(db, catalog, game_dir):
@@ -184,12 +230,15 @@ def emit(db, catalog, game_dir):
         out.append(f'ArmorRecipe{{native:{list(native)},gate:{g},index:{index},material:{m},material_count:{count},slot:{slot},point_category:{category},point_count:{quantity}}},')
     rows = strings(game_dir / 'romfs/nativeNX/eng/table/skillData_eng.gmd')
     native = {rows[i]: ' '.join(rows[i+1].split()) for i in range(0,len(rows),2) if rows[i] and rows[i+1].strip()}
+    out += emit_offense_components(native, active)
     effects = descriptions(native)
-    blob,pairs,offsets = pack([effects[name][1] for _,_,name in active])
-    out += ['];', '// Reviewed full effects, byte-pair packed to preserve the shared plugin budget.',
-            'pub static EFFECTS:&[(u32,u16)]=&['+','.join(str(p).replace(' ','')for p in offsets)+'];',
-            'pub static EFFECT_PAIRS:&[(u8,u8);256]=&['+','.join(str(p).replace(' ','')for p in pairs)+'];',
-            'pub static EFFECT_TEXT:&[u8]=&['+','.join(map(str,blob))+'];']
+    texts=[effects[name][1] for _,_,name in active]+[native.get(name,'') for _,_,name in active]
+    blob,blocks,offsets=pack_blocks(texts);n=len(active)
+    out += ['];', '// Restartable packed captions; each lookup decodes at most two 32-KiB blocks.',
+            'pub static EFFECTS:&[u32]=&'+str(offsets[:n])+';',
+            'pub static NATIVE_EFFECTS:&[u32]=&'+str(offsets[n:])+';',
+            'pub static SKILL_BLOCKS:&[u32]=&'+str(blocks)+';',
+            'pub static SKILL_TEXT:&[u8]=&'+str(list(blob))+';']
     return '\n'.join(out) + '\n'
 
 

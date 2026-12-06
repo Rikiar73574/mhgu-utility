@@ -11,13 +11,12 @@ impl Mask{
    if self.kind==5{self.kind=6;continue;}
    let count=if self.kind<5{c.armor_count(self.kind)}else{c.jewel_count()};
    if self.row==count{self.kind+=1;self.row=0;self.other=0;if self.kind==7{self.ready=true;}continue;}
-   if !c.verified(self.kind,self.row){self.row+=1;self.other=0;continue;}
    if self.kind==6{let j=c.jewel(self.row);if !pareto||j.extra!=[0;2]||j.points[..goals].iter().any(|&p|p>0){self.keep();}else{self.row+=1;}continue;}
    if !pareto{self.keep();continue;}
    let a=c.armor(self.kind,self.row);
    if a.torso_up||a.extra!=[0;2]||self.other==count{self.keep();continue;}
-   let j=self.other;self.other+=1;if j==self.row||!c.verified(self.kind,j){continue;}
-   if dominates(c.armor(self.kind,j),a,goals,j<self.row){self.row+=1;self.other=0;}
+   let j=self.other;self.other+=1;if j==self.row||(c.verified(self.kind,self.row)&&!c.verified(self.kind,j)){continue;}
+   if dominates(c.armor(self.kind,j),a,goals,j<self.row)&&c.preserves_armor_extras(self.kind,j,self.row){self.row+=1;self.other=0;}
   }work
  }
 }
