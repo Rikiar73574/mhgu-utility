@@ -31,33 +31,32 @@ pub(super)fn draw(c:&Canvas,u:&mut Ui){
 }
 
 fn choose(c:&Canvas,u:&Ui){
- let s=builder::state();
+ let s=builder::state();let focus=bench::state().search_control;
  c.text(32.0,170.0,"Required skills",CYAN,23.0);
  let mut selected=Text::new();let _=write!(selected,"Optional: select up to 6 skills ({} / 6)",s.goal_count);c.text(34.0,204.0,selected.str(),MUTED,14.0);
  for(i,&id)in s.goals[..s.goal_count].iter().enumerate(){let y=234.0+i as f32*40.0;c.card(30.0,y,322.0,35.0,false);c.clip(39.0,y,278.0,35.0);c.text(42.0,y+9.0,data::ACTIVATIONS[id].name,GOLD,15.0);c.endclip();c.line(330.0,y+12.0,340.0,y+22.0,MUTED);c.line(340.0,y+12.0,330.0,y+22.0,MUTED);c.hit(30.0,y,322.0,35.0,Action::BuilderSelect(id));}
  if s.goal_count==0{c.text(34.0,244.0,"No required skills selected",MUTED,15.0);}
  let prefs=saved::preferences();
- c.card(30.0,500.0,322.0,36.0,false);c.rect(42.0,509.0,18.0,18.0,if prefs.suggest_weapons{GOLD}else{MUTED});c.rect(44.0,511.0,14.0,14.0,BG);
+ c.card(30.0,500.0,322.0,36.0,focus==Some(0));c.rect(42.0,509.0,18.0,18.0,if prefs.suggest_weapons{GOLD}else{MUTED});c.rect(44.0,511.0,14.0,14.0,BG);
  if prefs.suggest_weapons{c.line(46.0,518.0,50.0,522.0,GOLD);c.line(50.0,522.0,57.0,514.0,GOLD);}
- c.text(70.0,510.0,"Suggest weapon upgrades",TEXT,15.0);c.hit(30.0,500.0,322.0,36.0,Action::Workbench(28,0));
- c.text(34.0,548.0,"Weapon target",MUTED,13.0);c.card(30.0,568.0,322.0,36.0,false);
- let target=bench::weapon_target_name(prefs.weapon_target);let icon=crate::ui_pixels::stat(target);if let Some(icon)=icon{c.sprite(icon,43.0,575.0,21.0);}c.text(if icon.is_some(){73.0}else{44.0},579.0,target,if prefs.suggest_weapons{GOLD}else{MUTED},16.0);c.line(325.0,580.0,332.0,587.0,GOLD);c.line(332.0,587.0,339.0,580.0,GOLD);c.hit(30.0,568.0,322.0,36.0,Action::Workbench(29,0));
- c.hint(34.0,615.0,"R3: upgrades   L3: target",MUTED,12.0);
- action_button(c,30.0,638.0,322.0,if builder::automatic_damage(){"Find recommended builds"}else{"Search available equipment"},18,0,0);
+ c.text(70.0,510.0,"Suggest weapons",TEXT,15.0);prompt(c,if focus==Some(0){3}else{9},317.0,506.0);c.hit(30.0,500.0,322.0,36.0,Action::Workbench(28,0));
+ c.text(34.0,548.0,"Weapon target",MUTED,13.0);c.card(30.0,568.0,322.0,36.0,focus==Some(1));
+ let target=bench::weapon_target_name(prefs.weapon_target);let icon=crate::ui_pixels::stat(target);if let Some(icon)=icon{c.sprite(icon,43.0,575.0,21.0);}c.text(if icon.is_some(){73.0}else{44.0},579.0,target,if prefs.suggest_weapons{GOLD}else{MUTED},16.0);prompt(c,if focus==Some(1){3}else{8},287.0,574.0);c.line(325.0,580.0,332.0,587.0,GOLD);c.line(332.0,587.0,339.0,580.0,GOLD);c.hit(30.0,568.0,322.0,36.0,Action::Workbench(29,0));
+ c.card(30.0,638.0,322.0,34.0,focus==Some(2));let inset=prompt(c,0,38.0,643.0);c.text(38.0+inset,647.0,if builder::automatic_damage(){"Find recommended builds"}else{"Search available equipment"},TEXT,16.0);c.hit(30.0,638.0,322.0,34.0,Action::Workbench(18,0));
  c.paragraph(34.0,689.0,315.0,if builder::automatic_damage(){"Ranks by weapon priorities; EFR shown separately."}else{s.status},MUTED,13.0,0,3);
  let query=core::str::from_utf8(&u.query[..u.len]).unwrap_or("");c.card(382.0,164.0,864.0,37.0,u.pc_search);c.text(395.0,174.0,if query.is_empty(){"Type to search skills..."}else{query},MUTED,17.0);c.hit(382.0,164.0,864.0,37.0,Action::Search);
- let mut x=382.0;for(i,category)in bench::SkillCategory::ALL.iter().enumerate(){let width=[100.0,230.0,160.0,160.0,182.0][i];c.card(x,207.0,width,32.0,*category==bench::state().skill_category);c.text(x+13.0,215.0,category.label(),if *category==bench::state().skill_category{GOLD}else{TEXT},16.0);c.hit(x,207.0,width,32.0,Action::Workbench(27,i));x+=width+8.0;}
+ prompt(c,6,382.0,211.0);prompt(c,7,1220.0,211.0);let mut x=416.0;for(i,category)in bench::SkillCategory::ALL.iter().enumerate(){let width=[82.0,210.0,150.0,150.0,170.0][i];c.card(x,207.0,width,32.0,*category==bench::state().skill_category);c.text(x+13.0,215.0,category.label(),if *category==bench::state().skill_category{GOLD}else{TEXT},16.0);c.hit(x,207.0,width,32.0,Action::Workbench(27,i));x+=width+8.0;}
  let start=u.selected/builder::SKILL_PAGE*builder::SKILL_PAGE;
- for(i,&id)in u.results[..u.count].iter().enumerate().skip(start).take(builder::SKILL_PAGE){let id=id as usize;let a=&data::ACTIVATIONS[id];let position=i-start;let x=382.0+(position/12)as f32*429.0;let y=250.0+(position%12)as f32*35.0;let checked=builder::selected(id);c.card(x,y,413.0,32.0,i==u.selected);
+ for(i,&id)in u.results[..u.count].iter().enumerate().skip(start).take(builder::SKILL_PAGE){let id=id as usize;let a=&data::ACTIVATIONS[id];let position=i-start;let x=382.0+(position/12)as f32*429.0;let y=250.0+(position%12)as f32*35.0;let checked=builder::selected(id);c.card(x,y,413.0,32.0,focus.is_none()&&i==u.selected);
   c.rect(x+16.0,y+7.0,18.0,18.0,if checked{GOLD}else{MUTED});c.rect(x+18.0,y+9.0,14.0,14.0,BG);
   if checked{c.line(x+20.0,y+16.0,x+24.0,y+20.0,GOLD);c.line(x+24.0,y+20.0,x+31.0,y+12.0,GOLD);}
-  c.clip(x+48.0,y+3.0,353.0,28.0);c.text(x+52.0,y+8.0,a.name,if checked{GOLD}else{TEXT},17.0);c.endclip();c.hit(x,y,413.0,32.0,Action::BuilderSelect(id));
+  c.clip(x+48.0,y+3.0,321.0,28.0);c.text(x+52.0,y+8.0,a.name,if checked{GOLD}else{TEXT},17.0);c.endclip();if focus.is_none()&&i==u.selected{prompt(c,3,x+378.0,y+4.0);}c.hit(x,y,413.0,32.0,Action::BuilderSelect(id));
  }
  if u.count==0{c.text(398.0,271.0,"No matching skills",MUTED,17.0);}
  c.rect(1235.0,250.0,9.0,417.0,EDGE);
  let visible=builder::SKILL_PAGE.min(u.count);let thumb=if u.count==0{417.0}else{(417.0*visible as f32/u.count as f32).max(22.0)};
  let offset=if u.count<=visible{0.0}else{(417.0-thumb)*(start as f32/(u.count-visible)as f32).min(1.0)};c.rect(1236.0,250.0+offset,7.0,thumb,GOLD);
- let mut page=Text::new();let _=write!(page,"{}-{} / {} skills",if u.count==0{0}else{start+1},(start+builder::SKILL_PAGE).min(u.count),u.count);c.text(385.0,688.0,page.str(),MUTED,14.0);c.text(736.0,688.0,"Scroll to browse  -  LT / RT: category",MUTED,13.0);
+ let mut page=Text::new();let _=write!(page,"{}-{} / {} skills",if u.count==0{0}else{start+1},(start+builder::SKILL_PAGE).min(u.count),u.count);c.text(385.0,688.0,page.str(),MUTED,14.0);
 }
 
 // Only effects that remain accurate in a few words belong beside the total.
@@ -140,6 +139,7 @@ fn result(c:&Canvas){
    }
   }else{if let Some(node)=equipped{let w=&crate::world::TREE[node];let _=write!(name,"{} Lv{}",w.name,w.level);}else{let _=write!(name,"{}",bench::WEAPONS[s.priority.map_or(14,|p|p.weapon)as usize]);}c.clip(78.0,y-3.0,205.0,20.0);c.text(80.0,y,name.str(),TEXT,14.0);c.endclip();
    c.text(80.0,y+18.0,if equipped==builder::actual_weapon_node(){"Equipped"}else if equipped.is_some(){"Suggested"}else{"Profile"},0xff9ecfb6,10.0);
+   if equipped.is_some(){c.hit(40.0,y-4.0,474.0,58.0,Action::BuilderWeapon);}
    if let Some(node)=equipped{let w=&crate::world::TREE[node];let affinity=crate::weapon_data::WEAPONS[node].stats.iter().find(|&&(key,_)|key=="Affinity").map_or("Unknown",|&(_,value)|value);let mut stats=Text::new();let _=write!(stats,"Base attack {} - Affinity {}",w.attack,affinity);c.paragraph(80.0,y+32.0,202.0,stats.str(),MUTED,10.0,0,2);}
   }
   result_jewels(c,r,slot,y,capacity[slot],used[slot],torso);if slot<6{c.line(40.0,y+56.0,514.0,y+56.0,EDGE);}

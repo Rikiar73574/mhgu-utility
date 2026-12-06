@@ -8,6 +8,7 @@
 #[path="../mod/src/set_offense.rs"]mod set_offense;
 #[derive(Default)]pub struct Ui{tab:usize,builder:bool,selected:usize,len:usize,detail:usize,dirty:bool,count:usize,results:[u16;8]}
 fn enter(_: &mut Ui,_:usize){}
+fn enter_weapon(u: &mut Ui,node:usize){u.detail=node;}
 mod input{pub fn close(){}}
 mod catalog{pub const ENTRIES:[u8;0]=[];}
 mod wishlist{pub const ARMOR_BASE:usize=0;pub fn contains(_:usize,_:usize)->bool{false}pub fn toggle(_:usize,_:usize){}pub fn failed()->bool{false}}

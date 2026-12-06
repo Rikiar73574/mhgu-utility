@@ -6,6 +6,7 @@ pub struct Entry{pub name:&'static str,pub kind:u8,pub body:&'static str,pub lin
 // SHARED_MODULES
 fn preview_time()->f64{static START:std::sync::OnceLock<Instant>=std::sync::OnceLock::new();START.get_or_init(Instant::now).elapsed().as_secs_f64()}
 fn enter(_: &mut Ui,_:usize){}
+fn enter_weapon(_: &mut Ui,_:usize){}
 mod input{pub fn close(){}}
 mod storage{
  pub struct Location{pub path:&'static core::ffi::CStr,pub display:&'static str,pub defaults:&'static str}
@@ -45,8 +46,8 @@ pub mod imgui{
 }
 mod desktop{
  use crate::Ui;
- #[derive(Clone,Copy)]pub enum Action{None,Back,Search,SearchKey(usize),Workbench(u8,usize),BuilderSelect(usize),BuilderEffect(usize),BuilderFocus(usize),BuilderResult(usize),Armor(usize)}
- pub fn apply(u:&mut Ui,a:Action){match a{Action::None=>{},Action::Back=>crate::set_builder::back(u),Action::Search=>{u.pc_search=true;u.editor.end(u.len,false);},Action::Workbench(c,i)=>crate::set_workbench::command(u,c,i),Action::BuilderSelect(i)=>crate::set_builder::toggle(i),Action::BuilderEffect(i)=>crate::set_builder::show_effect(i),Action::BuilderFocus(i)=>crate::set_builder::focus_skill(i),Action::BuilderResult(i)=>crate::set_builder::select_result(i),Action::SearchKey(i)=>{u.typing=!crate::search::edit(&mut u.query,&mut u.len,crate::search::KEYS[i]);u.dirty=true;},Action::Armor(_)=>{}}}
+ #[derive(Clone,Copy)]pub enum Action{None,Back,Search,SearchKey(usize),Workbench(u8,usize),BuilderSelect(usize),BuilderEffect(usize),BuilderFocus(usize),BuilderWeapon,BuilderResult(usize),Armor(usize)}
+ pub fn apply(u:&mut Ui,a:Action){match a{Action::None=>{},Action::Back=>crate::set_builder::back(u),Action::Search=>{u.pc_search=true;u.editor.end(u.len,false);},Action::Workbench(c,i)=>crate::set_workbench::command(u,c,i),Action::BuilderSelect(i)=>crate::set_builder::toggle(i),Action::BuilderEffect(i)=>crate::set_builder::show_effect(i),Action::BuilderFocus(i)=>crate::set_builder::focus_skill(i),Action::BuilderWeapon=>crate::set_builder::open_weapon(u),Action::BuilderResult(i)=>crate::set_builder::select_result(i),Action::SearchKey(i)=>{u.typing=!crate::search::edit(&mut u.query,&mut u.len,crate::search::KEYS[i]);u.dirty=true;},Action::Armor(_)=>{}}}
  pub fn prompt(s:&str)->crate::Text{use core::fmt::Write;let mut out=crate::Text::new();let _=write!(out,"{}",s.replace("B:","Enter:").replace("A:","Esc:").replace("Y:","F9:"));out}
 }
 fn rebuild(u:&mut Ui){if !u.dirty{return;}u.count=0;let q=core::str::from_utf8(&u.query[..u.len]).unwrap_or("").to_lowercase();for(i,a)in set_data::ACTIVATIONS.iter().enumerate(){if a.points>0&&set_workbench::skill_matches(a.tree)&&a.name.to_lowercase().contains(&q){u.results[u.count]=i as u16;u.count+=1;}}u.results[..u.count].sort_unstable_by_key(|&i|set_data::ACTIVATIONS[i as usize].name);u.selected=u.selected.min(u.count.saturating_sub(1));u.dirty=false;}

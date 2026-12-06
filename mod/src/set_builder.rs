@@ -509,7 +509,7 @@ if p&((1<<12)|(1<<13)|(1<<14)|(1<<15)|1|(1<<5))!=0&&state().show_results{browse(
  }if state().show_results{
  if p&(1<<12)!=0&&!state().skills{browse_build(false);return;}let s=mutable();if s.piece==7{if p&(1<<14)!=0{s.result=(s.result+1).min(s.count.saturating_sub(1));}if p&(1<<12)!=0{s.result=s.result.saturating_sub(1);}if p&(1<<15)!=0{s.piece=0;}return;}if p&(1<<14)!=0&&s.count>0{s.skills=true;s.skill_row=0;return;}if p&(1<<15)!=0{s.piece=(s.piece+1).min(6);}if p&(1<<13)!=0{s.piece=if s.piece==0{7}else{s.piece-1};}
  if p&(1<<4)!=0{show_skills();return;}
- if p&1!=0{if state().piece==6{show_skills();}else if state().piece==5{#[cfg(target_arch="arm")]show_skills();#[cfg(not(target_arch="arm"))]show_jewels();}else if let Some(id)=armor_id(state().piece){crate::enter(u,crate::catalog::ENTRIES.len()+id);}}
+ if p&1!=0{if state().piece==6{open_weapon(u);}else if state().piece==5{#[cfg(target_arch="arm")]show_skills();#[cfg(not(target_arch="arm"))]show_jewels();}else if let Some(id)=armor_id(state().piece){crate::enter(u,crate::catalog::ENTRIES.len()+id);}}
  if p&(1<<5)!=0{add_missing();}if p&(1<<2)!=0{run_toggle();}
  }else{if p&(1<<14)!=0{u.selected=(u.selected+12).min(u.count.saturating_sub(1));}if p&(1<<12)!=0{u.selected=u.selected.saturating_sub(12);}if p&(1<<4)!=0&&u.count>0{show_effect(u.results[u.selected]as usize);return;}if p&(1<<15)!=0&&u.count>0{u.selected=(u.selected+1).min(u.count-1);}if p&(1<<13)!=0{u.selected=u.selected.saturating_sub(1);}if p&1!=0&&u.count>0{toggle(u.results[u.selected]as usize);}if p&(1<<2)!=0{start();}}
 }
@@ -523,6 +523,7 @@ pub fn page(u:&mut Ui,down:bool){if state().effect.is_some(){scroll_effect(down,
 /// High bits label incomplete source coverage without discarding candidates.
 pub fn unverified()->bool{let s=state();let Some(r)=s.results[s.result].as_ref()else{return false;};(0..5).any(|slot|s.armor_ids[slot][r.armor[slot]as usize]&0x8000!=0)||r.jewels[..r.jewel_count as usize].iter().any(|p|s.jewel_ids[p.jewel as usize]&0x8000!=0)}
 pub fn show_jewels(){browse();let s=mutable();s.jewels=true;s.jewel_row=0;}
+pub fn open_weapon(u:&mut Ui){browse();if let Some(node)=result_weapon_node(){crate::enter_weapon(u,node);}else{show_skills();}}
 pub fn open_jewel(u:&mut Ui,index:usize){let s=state();if let Some(p)=s.results[s.result].as_ref().and_then(|r|r.jewels.get(index).filter(|_|index<r.jewel_count as usize)){let id=jewel_id(p.jewel as usize);crate::enter(u,data::DECO[id].entry as usize);}}
 
 fn id(s:&State,r:&solver::Solution,slot:usize)->usize{(s.armor_ids[slot][r.armor[slot]as usize]&0x7fff)as usize}

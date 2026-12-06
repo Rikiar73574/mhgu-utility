@@ -39,13 +39,13 @@ pub fn weapon_target_name(target:u8)->&'static str{WEAPON_TARGETS.iter().find(|&
  use core::cell::UnsafeCell;
  use crate::{set_builder as builder,set_data as data,set_player as player,set_saved as saved,set_skills::PriorityProfile,Ui};
  pub const WEAPONS:[&str;15]=["Great Sword","Long Sword","Sword & Shield","Dual Blades","Hammer","Hunting Horn","Lance","Gunlance","Switch Axe","Charge Blade","Insect Glaive","Light Bowgun","Heavy Bowgun","Bow","Unknown"];
- pub struct State{pub skill_category:SkillCategory,pub choice:usize,pub nav:Navigation,pub row:usize,pub notice:&'static str,pub slots_override:i8,pub selected_saved:usize,pub saved_context:bool,pub compare:Option<saved::Saved>,pub comparing:bool,old_query:[u8;48],old_len:usize}
+ pub struct State{pub search_control:Option<u8>,pub skill_category:SkillCategory,pub choice:usize,pub nav:Navigation,pub row:usize,pub notice:&'static str,pub slots_override:i8,pub selected_saved:usize,pub saved_context:bool,pub compare:Option<saved::Saved>,pub comparing:bool,old_query:[u8;48],old_len:usize}
  struct Local(UnsafeCell<State>);unsafe impl Sync for Local{}
- static STATE:Local=Local(UnsafeCell::new(State{skill_category:SkillCategory::All,choice:0,nav:Navigation::new(),row:0,notice:"",slots_override:-1,selected_saved:0,saved_context:false,compare:None,comparing:false,old_query:[0;48],old_len:0}));
+ static STATE:Local=Local(UnsafeCell::new(State{search_control:None,skill_category:SkillCategory::All,choice:0,nav:Navigation::new(),row:0,notice:"",slots_override:-1,selected_saved:0,saved_context:false,compare:None,comparing:false,old_query:[0;48],old_len:0}));
  pub fn state()->&'static State{unsafe{&*STATE.0.get()}}
  fn mutable()->&'static mut State{unsafe{&mut*STATE.0.get()}}
- pub fn enter(previous:u8){saved::load();let s=mutable();s.nav=Navigation::new();s.nav.return_tab=if previous<=5{previous}else{0};s.row=0;s.saved_context=false;s.notice="";}
- pub fn search_started(){let s=mutable();s.nav.screen=Screen::Search;s.saved_context=false;s.notice="";}
+ pub fn enter(previous:u8){saved::load();let s=mutable();s.nav=Navigation::new();s.search_control=None;s.nav.return_tab=if previous<=5{previous}else{0};s.row=0;s.saved_context=false;s.notice="";}
+ pub fn search_started(){let s=mutable();s.search_control=None;s.nav.screen=Screen::Search;s.saved_context=false;s.notice="";}
  pub fn allows_text()->bool{state().nav.renaming||state().nav.dropdown.is_none()&&state().nav.screen==Screen::Search&&!builder::state().show_results}
  pub fn slots()->u8{if state().slots_override>=0{state().slots_override as u8}else{player::snapshot().weapon_slots.unwrap_or(0)}}
  pub fn profile()->PriorityProfile{let p=player::snapshot();let prefs=saved::preferences();let mut out=PriorityProfile::new(p.weapon_type.unwrap_or(14),p.element.unwrap_or(0),p.status_element.unwrap_or(0));out.order=prefs.order;out.trees=prefs.trees;out.groups=prefs.groups;out}
@@ -54,10 +54,10 @@ pub fn weapon_target_name(target:u8)->&'static str{WEAPON_TARGETS.iter().find(|&
   let compound=data::OFFENSE_COMPONENTS.iter().any(|&(source,leaf,_)|source==tree&&skill_category(leaf)==SkillCategory::Offense);
   state().skill_category.matches(tree,recommended,compound)
  }
- pub fn select_skill_category(u:&mut Ui,index:usize){if let Some(&category)=SkillCategory::ALL.get(index){mutable().skill_category=category;u.selected=0;u.dirty=true;}}
+ pub fn select_skill_category(u:&mut Ui,index:usize){if let Some(&category)=SkillCategory::ALL.get(index){mutable().search_control=None;mutable().skill_category=category;u.selected=0;u.dirty=true;}}
  pub fn tab(index:usize){builder::browse();builder::dismiss_details();let s=mutable();s.nav.screen=match index{1=>Screen::Settings,2=>Screen::Saved,_=>Screen::Search};s.nav.group=None;s.nav.dropdown=None;s.nav.requirements=false;s.nav.priorities=false;s.row=0;s.saved_context=false;s.comparing=false;}
  pub fn back(u:&mut Ui)->bool{
-  let s=mutable();if s.comparing{s.comparing=false;return true;}
+  let s=mutable();if s.nav.screen==Screen::Search&&!builder::state().show_results&&s.nav.dropdown.is_none()&&s.search_control.take().is_some(){return true;}if s.comparing{s.comparing=false;return true;}
   if s.nav.renaming{u.query=s.old_query;u.len=s.old_len;u.pc_search=false;u.typing=false;u.dirty=true;}
   if s.nav.screen!=Screen::Search||s.nav.dropdown.is_some()||s.nav.renaming||s.nav.group.is_some(){let dropdown=s.nav.dropdown.is_some();s.nav.back();if !dropdown{s.row=0;}return true;}
   false
@@ -94,7 +94,7 @@ pub fn weapon_target_name(target:u8)->&'static str{WEAPON_TARGETS.iter().find(|&
  pub fn compare_current(){let build=builder::saved_build();let s=mutable();if s.compare.is_none(){s.compare=build;s.notice="Build pinned for comparison. Choose another result and Compare again.";}else{s.comparing=true;builder::browse();}}
  pub fn clear_comparison(){let s=mutable();s.compare=None;s.comparing=false;s.notice="Comparison cleared.";}
  pub fn command(u:&mut Ui,cmd:u8,index:usize){match cmd{
-  0=>tab(index),1=>mutable().row=index,2=>setting(index),3=>open_group(index),5=>save_current(),6=>open_saved(index),7=>rename_start(u,index),8=>remove(index),9=>rename_finish(u),10=>{back(u);},11=>compare_current(),12=>clear_comparison(),13=>revalidate(u),14=>builder::scroll_summary(index!=0),15=>mutable().row=index,16=>{u.pc_search=false;u.typing=true;},18=>{mutable().saved_context=false;builder::run_toggle();u.dirty=true;},19=>builder::add_missing(),20=>open_section(index!=0),21=>open_dropdown(index as u8),22=>choose(index),23=>setting(index),25=>{mutable().row=index;open_dropdown(4);},26=>reset(),27=>select_skill_category(u,index),28=>{toggle_weapon_suggestions();u.dirty=true;},29=>open_dropdown(5),_=>{}
+  0=>tab(index),1=>mutable().row=index,2=>setting(index),3=>open_group(index),5=>save_current(),6=>open_saved(index),7=>rename_start(u,index),8=>remove(index),9=>rename_finish(u),10=>{back(u);},11=>compare_current(),12=>clear_comparison(),13=>revalidate(u),14=>builder::scroll_summary(index!=0),15=>mutable().row=index,16=>{u.pc_search=false;u.typing=true;},18=>{mutable().saved_context=false;builder::run_toggle();u.dirty=true;},19=>builder::add_missing(),20=>open_section(index!=0),21=>open_dropdown(index as u8),22=>choose(index),23=>setting(index),25=>{mutable().row=index;open_dropdown(4);},26=>reset(),27=>select_skill_category(u,index),28=>{mutable().search_control=Some(0);toggle_weapon_suggestions();u.dirty=true;},29=>{mutable().search_control=Some(1);open_dropdown(5);},_=>{}
  }}
  pub fn input(u:&mut Ui,p:u32)->bool{
   if let Some(field)=state().nav.dropdown{let n=dropdown_count(field);let s=mutable();if p&(1<<15)!=0{s.choice=(s.choice+1).min(n-1);}if p&(1<<13)!=0{s.choice=s.choice.saturating_sub(1);}if p&(1<<14)!=0{s.choice=(s.choice+7).min(n-1);}if p&(1<<12)!=0{s.choice=s.choice.saturating_sub(7);}if p&1!=0{choose(state().choice);}return true;}
@@ -110,6 +110,16 @@ pub fn weapon_target_name(target:u8)->&'static str{WEAPON_TARGETS.iter().find(|&
    Screen::Saved=>{let n=saved::entries().len();if p&(1<<15)!=0{mutable().row=(state().row+1).min(n.saturating_sub(1));}if p&(1<<13)!=0{mutable().row=state().row.saturating_sub(1);}if p&1!=0{open_saved(state().row);}if p&(1<<2)!=0{rename_start(u,state().row);}if p&(1<<5)!=0{remove(state().row);}true},
    Screen::Search|Screen::SavedDetail=>{if !builder::state().show_results{
     if !u.typing&&builder::state().effect.is_none(){if p&(1<<5)!=0{toggle_weapon_suggestions();u.dirty=true;return true;}if p&(1<<4)!=0{open_dropdown(5);return true;}}
+    if !u.typing&&!u.pc_search&&builder::state().effect.is_none(){
+     if let Some(row)=state().search_control{
+      if p&(1<<14)!=0{mutable().search_control=None;return true;}
+      if p&(1<<15)!=0{mutable().search_control=Some((row+1).min(2));}
+      if p&(1<<13)!=0{mutable().search_control=Some(row.saturating_sub(1));}
+      if p&1!=0{match state().search_control.unwrap_or(0){0=>toggle_weapon_suggestions(),1=>open_dropdown(5),_=>{builder::run_toggle();u.dirty=true;}}}
+      if p&(1<<2)!=0{return false;}return true;
+     }
+     if p&(1<<12)!=0&&u.selected%builder::SKILL_PAGE<12{mutable().search_control=Some(0);return true;}
+    }
     if !u.typing&&builder::state().effect.is_none()&&p&((1<<8)|(1<<9))!=0{let index=state().skill_category as usize;select_skill_category(u,if p&(1<<9)!=0{(index+1)%5}else{(index+4)%5});return true;}return false;}if p&((1<<8)|(1<<9))!=0{builder::browse_build(p&(1<<9)!=0);return true;}if p&(1<<4)!=0{save_current();return true;}false},
   }
  }
