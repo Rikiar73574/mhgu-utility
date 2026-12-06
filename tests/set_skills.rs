@@ -317,7 +317,7 @@ fn recommendations_influence_order_without_changing_damage_values(){
  let mut focus=Totals{points:[0;206],present:[false;206]};focus.points[77]=10;focus.points[71]=10;
  let mut attack=Totals{points:[0;206],present:[false;206]};attack.points[18]=20;attack.points[71]=10;
  let rows=[(77,10),(71,10),(18,20)];
- assert!(gs.recommendation_rank(&focus,rows.into_iter(),243_000)<gs.recommendation_rank(&attack,rows.into_iter(),270_000));
+ assert!(gs.recommendation_rank(&attack,rows.into_iter(),270_000)<gs.recommendation_rank(&focus,rows.into_iter(),243_000),"actual damage must lead automatic ranking");
  assert!(gs.recommendation_rank(&focus,rows.into_iter(),250_000)<gs.recommendation_rank(&focus,rows.into_iter(),243_000),"real damage breaks equal recommendation scores");
  let mut custom=gs;custom.groups[77]=4;
  assert!(custom.recommendation_rank(&attack,rows.into_iter(),270_000)<custom.recommendation_rank(&focus,rows.into_iter(),243_000));

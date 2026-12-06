@@ -185,11 +185,11 @@ impl PriorityProfile {
         let scores=self.scores(all,strongest.iter().enumerate().map(|(i,&p)|(i as u8,p)));
         [u32::MAX-scores[self.order[0]as usize],negative.iter().filter(|&&v|v).count()as u32,u32::MAX-scores[self.order[1]as usize],u32::MAX-scores[self.order[2]as usize],u32::MAX-scores[self.order[3]as usize],u32::MAX-scores[4]]
     }
-    /// Recommendations lead; the separately calculated honest damage index
-    /// breaks ties. These ordinal weights must never enter EFR arithmetic.
+    /// Actual damage leads automatic recommendations. Priority buckets guide
+    /// exploration and break ties; they never alter displayed EFR arithmetic.
     pub fn recommendation_rank(self,all:&Totals,activations:impl Iterator<Item=(u8,i8)>,damage:u32)->[u32;6]{
         let p=self.rank(all,activations);
-        [p[0],p[1],u32::MAX-damage,p[2],p[3],p[4]]
+        [u32::MAX-damage,p[0],p[1],p[2],p[3],p[4]]
     }
     /// Highest user-ordered bucket is also used to choose automatic seed goals.
     pub fn primary_score(self,all:&Totals,activations:impl Iterator<Item=(u8,i8)>)->u32{

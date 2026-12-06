@@ -10,9 +10,9 @@ const JOINT_CAPACITY:usize=crate::set_weapons::MAX_WEAPONS+1;
 // every weapon. Armor/charm/jewel catalog indices stay fixed for the search.
 #[cfg(target_arch="arm")]
 #[derive(Clone,Copy)]
-struct JointTrack{armor:[u16;5],charm:u16,index:u16,group:u8,passes:u8,phase:u8}
+struct JointTrack{armor:[u16;5],charm:u16,charm_index:u16,charm_seeds:[u16;4],refine:u8,index:u16,group:u8,passes:u8,phase:u8}
 #[cfg(target_arch="arm")]
-impl JointTrack{const fn new()->Self{Self{armor:[0;5],charm:0,index:0,group:0,passes:0,phase:0}}}
+impl JointTrack{const fn new()->Self{Self{armor:[0;5],charm:0,charm_index:0,charm_seeds:[NO_WEAPON;4],refine:0,index:0,group:0,passes:0,phase:0}}}
 
 #[derive(Clone,Copy,PartialEq,Eq)]pub enum Phase{Choose,Preparing,Searching,Paused,Complete,Unavailable}
 struct Opening{candidate:solver::Solution,score:[u32;13],group:usize,index:usize,pass:u8,changed:bool}
@@ -84,7 +84,7 @@ fn capture_offense(s:&mut State){
  let weapon=crate::set_offense::Weapon{raw:w.attack,affinity,kind:w.kind,sharp:w.sharp,elements};if crate::set_offense::metrics(weapon,&[0;206]).is_some(){s.offense=Some(weapon);}
 }
 pub fn automatic_damage()->bool{let s=state();s.goal_count==0&&s.offense.is_some()}
-fn damage_metrics(s:&State,all:&skills::Totals)->Option<crate::set_offense::Metrics>{if s.goal_count!=0&&!s.joint{return None;}crate::set_offense::metrics(s.offense?,&all.points)}
+fn damage_metrics(s:&State,all:&skills::Totals)->Option<crate::set_offense::Metrics>{if s.goal_count!=0&&!s.joint{return None;}crate::set_offense::sustained(s.offense?,&all.points)}
 // Relative per-weapon elemental gains are not comparable across weapon bases.
 // This ordinal objective uses absolute weak-point indices; status adds no fake DPS.
 fn absolute_damage_score(raw:f32,element:Option<f32>)->u32{let v=raw*element.unwrap_or(1.0)*1000.0;if v.is_finite(){(v.max(0.0)+0.5)as u32}else{0}}
@@ -94,7 +94,7 @@ fn damage_index(s:&State,all:&skills::Totals,m:crate::set_offense::Metrics)->u32
   // Preserve the equal-blade denominator while excluding other elements from
   // the selected-element objective. Non-element attributes contribute no EFR.
   for(t,n)in &mut w.elements{if *n>0&&*t!=s.joint_target{*t=1;}}
-  crate::set_offense::metrics(w,&all.points).map(|v|v.weak_element)
+  crate::set_offense::sustained(w,&all.points).map(|v|v.weak_element)
  })}else{None};
  absolute_damage_score(m.weak_raw,element)
 }
@@ -147,15 +147,34 @@ fn joint_slice(s:&mut State){
  // and charm work on every sweep, with its own progressive cursor.
  if s.joint_first<s.joint_count{
   s.focus=None;s.focus_extra=None;s.focus_third=None;s.focus_task=s.focus_count+2;
-  let mut r=joint_candidate(s,s.joint_tracks[at]);if bonus_score(s,&mut r).is_some(){publish_improvement(s,r);s.joint_tracks[at].phase=1;}
+  let mut r=joint_candidate(s,s.joint_tracks[at]);if bonus_score(s,&mut r).is_some(){publish_improvement(s,r);s.joint_tracks[at].phase=3;}
   s.joint_first+=1;next_joint(s);s.status="Trying armor and charms for every matching weapon...";return;
  }
  let mut track=s.joint_tracks[at];
+ if track.phase==3{
+  // Visit the complete non-dominated owned charm pool before committing a
+  // weapon to expensive jewel work. Physical box order must not starve it.
+  let mut incumbent=joint_candidate(s,track);let mut best=bonus_score(s,&mut incumbent).map(opening_score);
+  let end=(usize::from(track.charm_index)+32).min(s.charm_count);
+  for index in usize::from(track.charm_index)..end{
+   let mut r=incumbent;r.charm=u32::from(s.charm_ids[index])+1;s.visited+=1;
+   if let Some(score)=bonus_score(s,&mut r).map(opening_score){
+    // Preserve point/socket tradeoffs: a base-score winner must not erase a
+    // weaker charm whose extra socket can complete another skill with jewels.
+    let slots=player::snapshot().charms[r.charm as usize-1].slots as usize;
+    let old=track.charm_seeds[slots];let mut previous=incumbent;previous.charm=u32::from(old);
+    if old==NO_WEAPON||bonus_score(s,&mut previous).map(opening_score).is_none_or(|v|score<v){track.charm_seeds[slots]=r.charm as u16;}
+    if best.is_none_or(|old|score<old){best=Some(score);incumbent=r;track.charm=r.charm as u16;}
+   }
+  }
+  track.charm_index=end as u16;if end==s.charm_count{track.phase=2;track.refine=0;}
+  if best.is_some(){publish_improvement(s,incumbent);}s.joint_tracks[at]=track;next_joint(s);return;
+ }
  if track.phase==0{
   // The hard-goal catalog and query depend on weapon slots, not base
   // attack/affinity. Solve each of the four slot counts once and share that
   // valid seed; every weapon still explores its own armor and decorations.
-  if let Some(mut found)=s.joint_required[s.weapon_slots as usize]{if bonus_score(s,&mut found).is_some(){publish_improvement(s,found);track.armor=found.armor.map(|v|v as u16);track.charm=found.charm as u16;track.phase=1;track.index=0;track.group=0;s.joint_tracks[at]=track;next_joint(s);return;}}
+  if let Some(mut found)=s.joint_required[s.weapon_slots as usize]{if bonus_score(s,&mut found).is_some(){publish_improvement(s,found);track.armor=found.armor.map(|v|v as u16);track.charm=found.charm as u16;track.phase=3;track.index=0;track.group=0;s.joint_tracks[at]=track;next_joint(s);return;}}
   // Required skills may need a combination that a coordinate walk cannot
   // cross. A progressively larger exact-solver visit seeds valid builds;
   // failures remain unfinished work, never evidence of impossibility.
@@ -164,7 +183,7 @@ fn joint_slice(s:&mut State){
   let mut engine=s.solver.take().unwrap();let before=engine.work_done;let outcome=engine.tick(&Catalog(s,true),128);s.visited+=engine.work_done-before;s.joint_work+=engine.work_done-before;s.solver=Some(engine);
   if let solver::Tick::Found(mut found)=outcome{
    for k in 0..5{found.armor[k]=s.focus_mask.index(k,found.armor[k]);}for p in &mut found.jewels[..found.jewel_count as usize]{p.jewel=s.focus_mask.index(6,p.jewel);}
-   if bonus_score(s,&mut found).is_some(){s.joint_required[s.weapon_slots as usize]=Some(found);publish_improvement(s,found);track.armor=found.armor.map(|v|v as u16);track.charm=found.charm as u16;track.phase=1;track.index=0;track.group=0;s.joint_tracks[at]=track;next_joint(s);return;}
+   if bonus_score(s,&mut found).is_some(){s.joint_required[s.weapon_slots as usize]=Some(found);publish_improvement(s,found);track.armor=found.armor.map(|v|v as u16);track.charm=found.charm as u16;track.phase=3;track.index=0;track.group=0;s.joint_tracks[at]=track;next_joint(s);return;}
    if let Some(e)=s.solver.as_mut(){e.next_equipment();}
   }
   let limit=131_072u64<<track.passes.min(2);
@@ -175,14 +194,21 @@ fn joint_slice(s:&mut State){
   s.visited+=bonus.work_done-before;s.joint_work+=bonus.work_done-before;publish_improvement(s,found);
   // Progressive visits prevent a dense jewel catalog from monopolizing the
   // shared budget. A retained decorated incumbent seeds the next visit.
-  let leader=s.result_weapons[..s.count].contains(&(node as u16));let limit=if leader{8192}else{1024u64<<track.passes.min(2)};
-  if done||s.joint_work>=limit{s.joint_tracks[at].phase=1;next_joint(s);}else{s.bonus=Some(bonus);}return;
+  let leader=s.result_weapons[..s.count].contains(&(node as u16));let limit=if track.passes==0{512}else if leader{4096}else{1024u64<<track.passes.min(2)};
+  if done||s.joint_work>=limit{s.joint_tracks[at].phase=if s.joint_tracks[at].refine<4{2}else{1};next_joint(s);}else{s.bonus=Some(bonus);}return;
  }
  if track.phase==2{
   // Finish the first six-group sweep for every seeded weapon before any
   // lengthy refinement. Thereafter spend fuller visits on retained leaders;
   // other weapons still receive progressive armor work and jewel visits.
   if track.passes==1&&s.joint_tracks[..s.joint_count].iter().any(|t|t.phase==1&&t.passes==0){next_joint(s);return;}
+  while track.refine<4{
+   let charm=track.charm_seeds[3-track.refine as usize];track.refine+=1;s.joint_tracks[at]=track;
+   if charm==NO_WEAPON{continue;}let mut seed=joint_candidate(s,track);seed.charm=u32::from(charm);
+   let mut key=bonus_score(s,&mut seed).map(|_|rank(s,&seed));
+   for i in 0..s.count{if s.result_weapons[i]==node as u16{if let Some(r)=s.results[i].filter(|r|r.charm==u32::from(charm)){let k=rank(s,&r);if key.is_none_or(|old|k<old){seed=r;key=Some(k);}}}}
+   if key.is_some(){start_joint_refinement(s,seed);return;}
+  }
   let mut seed=joint_candidate(s,track);let mut key=if bonus_score(s,&mut seed).is_some(){Some(rank(s,&seed))}else{None};
   for i in 0..s.count{if s.result_weapons[i]==node as u16{if let Some(r)=s.results[i]{let k=rank(s,&r);if key.is_none_or(|old|k<old){seed=r;key=Some(k);}}}}
   if key.is_some(){start_joint_refinement(s,seed);}else{s.joint_tracks[at].phase=1;next_joint(s);}return;
@@ -191,15 +217,15 @@ fn joint_slice(s:&mut State){
  // Interleave eight records from each of the six equipment groups before
  // advancing the catalog offset. A large head catalog must not postpone all
  // chest/arm/waist/leg/charm work or jewels until the shared timer expires.
- let group=track.group as usize;let count=if group<5{usize::from(s.armor_count[group])}else{player::snapshot().charm_count+1};
+ let group=track.group as usize;let count=if group<5{usize::from(s.armor_count[group])}else{s.charm_count+1};
  for off in 0..8.min(count){
-  let index=(usize::from(track.index)+off)%count;let mut r=incumbent;if group<5{r.armor[group]=index as u32;}else{r.charm=index as u32;}s.visited+=1;
+  let index=(usize::from(track.index)+off)%count;let mut r=incumbent;if group<5{r.armor[group]=index as u32;}else{r.charm=if index==0{0}else{u32::from(s.charm_ids[index-1])+1};}s.visited+=1;
   if let Some(score)=bonus_score(s,&mut r).map(opening_score){if best.is_none_or(|old|score<old){best=Some(score);incumbent=r;track.armor=r.armor.map(|v|v as u16);track.charm=r.charm as u16;}}
  }
  track.group+=1;
  if best.is_some(){publish_improvement(s,incumbent);}
  if track.group==6{
-  track.group=0;let largest=s.armor_count.iter().map(|&v|usize::from(v)).max().unwrap_or(1).max(player::snapshot().charm_count+1);track.index=((usize::from(track.index)+8)%largest)as u16;track.passes=track.passes.saturating_add(1);track.phase=2;
+  track.group=0;let largest=s.armor_count.iter().map(|&v|usize::from(v)).max().unwrap_or(1).max(s.charm_count+1);track.index=((usize::from(track.index)+8)%largest)as u16;track.passes=track.passes.saturating_add(1);track.phase=3;track.charm_index=0;track.charm_seeds.fill(NO_WEAPON);
  }
  s.joint_tracks[at]=track;next_joint(s);
 }
@@ -208,7 +234,7 @@ fn start_joint_refinement(s:&mut State,mut seed:solver::Solution){
  if let Some(score)=bonus_score(s,&mut seed){let(capacity,_)=slots_for(s,&seed);s.bonus=solver::DecorationRefiner::new(seed,capacity,|j|data::DECO[(s.jewel_ids[j as usize]&0x7fff)as usize].slots,score);s.joint_work=0;}
  if s.bonus.is_none(){next_joint(s);}
 }
-fn damage_leaf(w:crate::set_offense::Weapon,tree:u8)->bool{match tree{18|35|70|71|75=>true,27..=31=>w.elements.iter().any(|&(t,v)|t==tree&&v>0),32|74=>w.elements.iter().any(|&(t,v)|(27..=31).contains(&t)&&v>0),39|76=>crate::set_offense::preference(w,tree,10)>0,_=>false}}
+fn damage_leaf(w:crate::set_offense::Weapon,tree:u8)->bool{match tree{18|35|36|70|71|75=>true,27..=31=>w.elements.iter().any(|&(t,v)|t==tree&&v>0),32|74=>w.elements.iter().any(|&(t,v)|(27..=31).contains(&t)&&v>0),39|76=>crate::set_offense::preference(w,tree,10)>0,_=>false}}
 fn damage_relevant(w:crate::set_offense::Weapon,tree:u8)->bool{damage_leaf(w,tree)||data::OFFENSE_COMPONENTS.iter().any(|&(source,leaf,_)|source==tree&&damage_leaf(w,leaf))}
 fn damage_preference(s:&State,id:usize)->u32{if s.goal_count!=0{return 0;}let Some(w)=s.offense else{return 0;};let a=&data::ACTIVATIONS[id];let mut points=[0;206];points[a.tree as usize]=i16::from(a.points);recommendation_gain(s,w,&points)}
 fn priority_key(s:&State,all:&skills::Totals,negative:u32,active:u32,tiers:u32)->[u32;6]{
@@ -431,6 +457,12 @@ fn tick_slice(s:&mut State,now:f64){
    }else{let id=i-armor::ARMOR.len();let available=crate::set_unlock::decoration(data::DECO[id].native);match available{Some(true)|None=>{if s.jewel_count==256{s.phase=Phase::Unavailable;s.status="Decoration capacity exceeded.";return;}s.jewel_ids[s.jewel_count]=id as u16|if available.is_none(){0x8000}else{0};s.jewel_count+=1;},Some(false)=>{}}}
   }
   if s.progress==armor::ARMOR.len()+data::DECO.len(){if s.armor_count.contains(&0){s.phase=Phase::Complete;s.status="No available armor for at least one equipment slot.";return;}
+   if let Some(w)=s.offense{
+    // Visit useful damage/required jewels early in every bounded refinement;
+    // preserve all remaining jewels and stable IDs for the rest of the search.
+    let goals=s.goals;let n=s.goal_count;
+    s.jewel_ids[..s.jewel_count].sort_unstable_by_key(|&id|{let d=&data::DECO[(id&0x7fff)as usize];let rows=&data::POINTS[d.skill as usize..d.skill as usize+d.skill_count as usize];let required=rows.iter().any(|&(t,v)|v>0&&goals[..n].iter().any(|&g|data::ACTIVATIONS[g].tree==t));let damage=rows.iter().any(|&(t,v)|v>0&&damage_relevant(w,t));(if required{0}else if damage{1}else{2},d.slots,id)});
+   }
    prepare_owned_seed(s);prepare_focus(s);start_focus(s,0);s.phase=Phase::Searching;s.status="Searching focused skill combinations...";
    if !s.joint{initial_suggestion(s);}
   }return;

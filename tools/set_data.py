@@ -50,12 +50,12 @@ def offense_components(native, active):
 
     Component identities and activation tiers come from the owned game. The
     allowlist describes the index's supported mechanics, not compound names.
-    Conditional, draw/shot-specific and sharpness-maintenance effects are
-    intentionally absent from this initial-sharpness, unbuffed reference.
+    Razor Sharp supports the fixed-contact sustained sharpness reference.
+    Conditional, draw/shot-specific and sharpening-uptime effects are absent.
     """
     _, compounds = build(native)
     by_name = {name: (tree, threshold) for tree, threshold, name in active}
-    supported = {18, *range(27, 33), 35, 39, 70, 71, 74, 75, 76}
+    supported = {18, *range(27, 33), 35, 36, 39, 70, 71, 74, 75, 76}
 
     def leaves(name, trail=()):
         if name in trail:

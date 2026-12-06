@@ -60,3 +60,52 @@ fn close(a:f32,b:f32){assert!((a-b).abs()<0.02,"{a} != {b}");}
  close(element_crit.weak_element/no_element_crit.weak_element,1.125);
  assert!(element_crit.score>no_element_crit.score);
 }
+
+#[test]fn sustained_consumes_actual_gauge_and_preserves_peak(){
+ let mut w=lance();w.raw=100;w.elements=[(27,20),(0,0)];
+ w.sharp=[[10,4,20,20,4,2,0];3];
+ let m=sustained(w,&[0;206]).unwrap();
+ // Ten white contacts, twenty blue, then twenty green.
+ close(m.raw,116.4);close(m.weak_raw,116.4);
+ close(m.element,21.0);close(m.weak_element,21.0);
+ close(metrics(w,&[0;206]).unwrap().raw,132.0);
+}
+
+#[test]fn sustained_razor_sharp_and_blunt_edge_change_consumption(){
+ let mut w=lance();w.raw=100;w.elements=[(27,20),(0,0)];w.sharp=[[10,4,20,20,4,2,0];3];
+ let mut p=[0;206];p[36]=10;let m=sustained(w,&p).unwrap();
+ close(m.raw,124.8);close(m.element,21.75);assert!(m.score>1_000_000);
+ p[36]=-10;let m=sustained(w,&p).unwrap();close(m.raw,110.7);close(m.element,20.5);assert!(m.score<1_000_000);
+}
+#[test]fn sustained_handicraft_selects_full_row_and_bludgeoner_follows_color(){
+ let mut w=lance();w.raw=100;w.sharp=[[10,4,20,20,4,2,0],[10,4,20,20,4,4,0],[10,4,20,20,4,10,0]];
+ let mut p=[0;206];p[35]=10;close(sustained(w,&p).unwrap().raw,121.8);
+ p[35]=15;close(sustained(w,&p).unwrap().raw,132.0);
+ p.fill(0);p[39]=10;close(sustained(w,&p).unwrap().raw,120.6);
+}
+#[test]fn sustained_reaches_red_and_keeps_gunners_and_invalid_inputs_consistent(){
+ let mut w=lance();w.raw=100;w.elements=[(27,20),(0,0)];w.sharp=[[1,1,1,0,0,0,0];3];
+ let m=sustained(w,&[0;206]).unwrap();close(m.raw,57.5);close(m.element,6.5);
+ w.sharp=[[0;7];3];assert!(sustained(w,&[0;206]).is_none());
+ for kind in 11..=13{w.kind=kind;let m=sustained(w,&[0;206]).unwrap();close(m.raw,100.0);close(m.element,20.0);}
+ w.kind=14;assert!(sustained(w,&[0;206]).is_none());
+ w=lance();w.raw=0;w.elements=[(27,20),(0,0)];assert!(sustained(w,&[0;206]).is_none());
+ let mut p=[0;206];p[152]=10;p[18]=-10;assert!(sustained(lance(),&p).is_none());
+}
+#[test]fn sustained_compounds_follow_native_sharpness_leaves(){
+ let mut w=lance();w.raw=100;w.sharp=[[10,4,20,20,4,2,0];3];
+ for tree in [146,156,164,174,181]{
+  let mut p=[0;206];p[tree]=10;close(sustained(w,&p).unwrap().raw,124.8);
+  close(metrics(w,&p).unwrap().raw,132.0);
+  p[36]=10;close(sustained(w,&p).unwrap().raw,124.8);
+  p[36]=-10;assert!(sustained(w,&p).is_none());
+ }
+ for tree in [157,198]{let mut p=[0;206];p[tree]=10;close(sustained(w,&p).unwrap().raw,116.4);}
+}
+#[test]fn seed_preferences_use_sustained_sharpness_and_partial_razor_sharp(){
+ let mut w=lance();w.raw=100;w.sharp=[[10,4,20,20,4,2,0];3];
+ assert_eq!(preference(w,36,10),8400);
+ assert_eq!(preference(w,181,10),8400);
+ let mut p=[0;206];p[36]=5;assert_eq!(progress(w,&p),4200);
+ p[36]=10;assert_eq!(progress(w,&p),0);
+}

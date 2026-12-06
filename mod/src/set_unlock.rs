@@ -53,6 +53,8 @@ pub fn alternatives(values:impl IntoIterator<Item=Option<bool>>)->Option<bool>{l
 pub fn source_matches(rank:u8,location:u8,monsters:&[u8],quest:usize,source_rank:u8,entity:u16,kind:u8)->bool{
  rank==source_rank&&match kind{0=>entity==u16::from(location),1=>entity<=255&&monsters.contains(&(entity as u8)),2=>entity as usize==quest,_=>false}
 }
+/// Weapon suggestions use ordinary quests; unlocked Advanced quests are excluded.
+pub fn weapon_quest_allowed(name:&str)->bool{!name.starts_with("Advanced:")}
 /// A matching source or historical acquisition is positive evidence. The
 /// quest graph omits some shops/trades/combinations, so its negatives cannot
 /// prove an ingredient inaccessible without a separate completeness audit.
@@ -94,9 +96,9 @@ pub fn armor_rank_allowed(rarity:u8,hr:Option<u16>,hub_override:u8)->bool{
 #[cfg(all(not(test),not(feature="ui-preview")))]mod live{
  use super::*;use core::{cell::UnsafeCell,mem,ptr};use crate::{quest,quest_data,set_data};
  const ITEMS:usize=4096;
- struct State{valid:bool,plan:bool,village:u8,guild:u8,save:u32,gc:u32,actor:u32,progress:usize,materials:[Option<bool>;ITEMS]}
+ struct State{valid:bool,plan:bool,village:u8,guild:u8,save:u32,gc:u32,actor:u32,progress:usize,materials:[Option<bool>;ITEMS],weapon_materials:[Option<bool>;ITEMS]}
  struct Local(UnsafeCell<State>);unsafe impl Sync for Local{}
- static STATE:Local=Local(UnsafeCell::new(State{valid:false,plan:false,village:0,guild:0,save:0,gc:0,actor:0,progress:0,materials:[None;ITEMS]}));
+ static STATE:Local=Local(UnsafeCell::new(State{valid:false,plan:false,village:0,guild:0,save:0,gc:0,actor:0,progress:0,materials:[None;ITEMS],weapon_materials:[None;ITEMS]}));
  struct Direct;impl Memory for Direct{fn word(&self,a:u32)->Option<u32>{Some(word(a))}fn byte(&self,a:u32)->Option<u8>{Some(byte(a))}}
  fn word(p:u32)->u32{unsafe{ptr::read_volatile(p as *const u32)}}fn byte(p:u32)->u8{unsafe{ptr::read_volatile(p as *const u8)}}
  fn identity()->Option<(u32,u32,u32)>{
@@ -111,9 +113,9 @@ pub fn armor_rank_allowed(rarity:u8,hr:Option<u16>,hub_override:u8)->bool{
  /// Guard for a prepared cache; false after departure/character replacement.
  pub fn ready()->bool{unsafe{let s=&*STATE.0.get();s.valid&&identity()==Some((s.save,s.gc,s.actor))}}
  pub fn begin()->bool{unsafe{
-  let s=&mut*STATE.0.get();s.valid=false;s.plan=false;s.progress=0;s.materials.fill(None);
+  let s=&mut*STATE.0.get();s.valid=false;s.plan=false;s.progress=0;s.materials.fill(None);s.weapon_materials.fill(None);
   let Some((save,gc,actor))=identity()else{return false;};s.save=save;s.gc=gc;s.actor=actor;
-  for source in quest_data::SOURCES{if let Some(v)=s.materials.get_mut(source.item as usize){*v=Some(false);}}
+  for source in quest_data::SOURCES{if let Some(v)=s.materials.get_mut(source.item as usize){*v=Some(false);}if let Some(v)=s.weapon_materials.get_mut(source.item as usize){*v=Some(false);}}
   s.valid=true;true
  }}
  /// Start a read-only planning cache; no progression state is changed.
@@ -141,6 +143,7 @@ pub fn armor_rank_allowed(rarity:u8,hr:Option<u16>,hub_override:u8)->bool{
     // applied once per source rather than repeating its per-item scan.
     if !source_matches(q.rank,q.loc,q.monsters,i,source.rank,source.entity,source.kind){continue;}
     if let Some(v)=s.materials.get_mut(source.item as usize){if available==Some(true){*v=Some(true);}else if *v!=Some(true){*v=None;}}
+    if weapon_quest_allowed(q.name){if let Some(v)=s.weapon_materials.get_mut(source.item as usize){if available==Some(true){*v=Some(true);}else if *v!=Some(true){*v=None;}}}
    }}s.progress=i+1;
   }s.progress==quest_data::QUESTS.len()
  }}
@@ -169,7 +172,11 @@ pub fn armor_rank_allowed(rarity:u8,hr:Option<u16>,hub_override:u8)->bool{
  }
  fn prepared()->bool{ready()&&unsafe{(*STATE.0.get()).progress==quest_data::QUESTS.len()}}
  /// Quest-source reachability only: no remembered recipe, past acquisition or stock fallback.
- pub fn weapon_material(item:u16)->Option<bool>{if prepared(){planned_material(item)}else{None}}
+ pub fn weapon_material(item:u16)->Option<bool>{
+  if !prepared(){return None;}
+  if item>=quest::POINT_BASE{return alternatives(quest::point_group(item,quest_data::POINT_GROUPS)?.members.iter().map(|&(member,_)|weapon_material(member)));}
+  unsafe{(*STATE.0.get()).weapon_materials.get(item as usize).copied().flatten()}
+ }
  pub fn decoration(native:u16)->Option<bool>{
   if !prepared(){return None;}let deco=set_data::DECO.iter().find(|d|d.native==native)?;
   alternatives(set_data::RECIPES[deco.recipe as usize..deco.recipe as usize+deco.recipe_count as usize].iter().map(|r|recipe(r.gate,&set_data::MATERIALS[r.material as usize..r.material as usize+r.material_count as usize])))

@@ -555,7 +555,8 @@ impl Solver {
 }
 
 /// Bounded, allocation-free spare-slot and decoration-swap improvement. Each tick evaluates at most
-/// `budget` moves; each pass scans jewels, single placements/swaps and bundles
+/// `budget` cursor visits (each blocked-bin visit tests at most seven eviction
+/// candidates); each pass scans jewels, placements/swaps and bundles
 /// across free sockets. Bundles can cross an activation threshold in one move.
 /// The caller evaluates every skill tree and rejects penalties or broken goals.
 /// Each result uses at most 8192 edges and 42 improving passes, returning search
@@ -586,7 +587,7 @@ impl DecorationRefiner {
         }
         Some(Self { current, score, best: current, best_score: score, remaining, capacity, passes: 0, jewel: 0, bin: 0, complete: false, work_done: 0 })
     }
-    /// Returns the latest committed improvement and whether refinement is done.
+    /// Returns the best valid improvement so far, even inside a partial scan.
     /// `evaluate` may update requested totals after full native arithmetic.
     pub fn tick(&mut self, jewel_count: u32, costs: impl Fn(u32) -> u8, mut evaluate: impl FnMut(&mut Solution) -> Option<[u32; 13]>, budget: u32) -> (Solution, bool) {
         for _ in 0..budget {
@@ -624,7 +625,24 @@ impl DecorationRefiner {
             if cost == 0 { continue; }
             let mut candidate = self.current;
             if bin < BINS {
-                if cost > self.remaining[bin] || candidate.jewel_count as usize == MAX_JEWELS { continue; }
+                if cost > self.remaining[bin] {
+                    // A bin holds at most three jewels. Test all of its at
+                    // most seven nonempty eviction subsets, so 1+1+1 cannot
+                    // trap a better 1+2 or 3-slot arrangement. No cross-bin
+                    // Cartesian search and no illegal intermediate result.
+                    let mut local=[0usize;3];let mut len=0;
+                    for (at,p) in self.current.jewels[..self.current.jewel_count as usize].iter().enumerate(){if p.gear as usize==bin{if len==3{break;}local[len]=at;len+=1;}}
+                    for mask in 1usize..(1usize<<len){
+                        let freed=(0..len).filter(|&i|mask&(1<<i)!=0).map(|i|costs(self.current.jewels[local[i]].jewel)).sum::<u8>();
+                        if self.remaining[bin]+freed<cost{continue;}
+                        let mut swap=self.current;let mut kept=0;
+                        for at in 0..self.current.jewel_count as usize{if(0..len).any(|i|mask&(1<<i)!=0&&local[i]==at){continue;}swap.jewels[kept]=self.current.jewels[at];kept+=1;}
+                        swap.jewels[kept]=Placement{jewel,gear:bin as u8};swap.jewel_count=(kept+1)as u8;
+                        if let Some(score)=evaluate(&mut swap){if score<self.best_score{self.best=swap;self.best_score=score;}}
+                    }
+                    continue;
+                }
+                if candidate.jewel_count as usize == MAX_JEWELS { continue; }
                 candidate.jewels[candidate.jewel_count as usize] = Placement { jewel, gear: bin as u8 };
                 candidate.jewel_count += 1;
             } else if bin < singles {
@@ -649,6 +667,6 @@ impl DecorationRefiner {
                 if score < self.best_score { self.best = candidate; self.best_score = score; }
             }
         }
-        (self.current, self.complete)
+        (self.best, self.complete)
     }
 }

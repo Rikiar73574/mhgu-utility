@@ -416,3 +416,22 @@ fn bundled_jewels_activate_a_bonus_instead_of_chasing_unreachable_guard(){
   for gear in 0..7{assert!(result.jewels[..5].iter().filter(|p|p.gear==gear as u8).count()<=capacity[gear]as usize);}
  }
 }
+
+#[test]
+fn short_refinement_slice_exposes_best_valid_jewel_before_catalog_scan_finishes(){
+ let seed=Solution{armor:[0;5],charm:0,jewels:[Placement::default();MAX_JEWELS],jewel_count:0,totals:[0;6]};
+ let mut r=DecorationRefiner::new(seed,[1,0,0,0,0,0,0],|_|1,[1;13]).unwrap();
+ let (best,done)=r.tick(256,|_|1,|s|Some([u32::from(s.jewel_count==0);13]),1);
+ assert!(!done);assert_eq!(best.jewel_count,1,"shared scheduler must not discard an improvement found inside a partial jewel scan");
+}
+
+#[test]
+fn refinement_repacks_two_one_slot_jewels_into_one_two_slot_jewel(){
+ let mut seed=Solution{armor:[0;5],charm:0,jewels:[Placement::default();MAX_JEWELS],jewel_count:3,totals:[0;6]};
+ for place in &mut seed.jewels[..3]{*place=Placement{jewel:0,gear:5};}
+ let score=|s:&mut Solution|{let attack=9+s.jewels[..s.jewel_count as usize].iter().filter(|p|p.jewel==0).count();let expert=7+3*s.jewels[..s.jewel_count as usize].iter().filter(|p|p.jewel==1).count();Some([100-u32::from(attack>=10)*10-u32::from(expert>=10)*3,0,0,0,0,0,0,0,0,0,0,0,0])};
+ let key=score(&mut seed).unwrap();let mut r=DecorationRefiner::new(seed,[0,0,0,0,0,3,0],|j|if j==0{1}else{2},key).unwrap();
+ let best=loop{let(best,done)=r.tick(2,|j|if j==0{1}else{2},score,32);if done{break best;}};
+ assert!(score(&mut best.clone()).unwrap()<key,"must try exchanging two occupied one-slot jewels for the useful two-slot jewel");
+ assert_eq!(best.jewel_count,2);assert!(best.jewels[..2].iter().any(|p|p.jewel==1));
+}

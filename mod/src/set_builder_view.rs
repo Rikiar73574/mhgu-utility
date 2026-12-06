@@ -43,7 +43,7 @@ fn choose(c:&Canvas,u:&Ui){
  c.text(34.0,548.0,"Weapon target",MUTED,13.0);c.card(30.0,568.0,322.0,36.0,focus==Some(1));
  let target=bench::weapon_target_name(prefs.weapon_target);let icon=crate::ui_pixels::stat(target);if let Some(icon)=icon{c.sprite(icon,43.0,575.0,21.0);}c.text(if icon.is_some(){73.0}else{44.0},579.0,target,if prefs.suggest_weapons{GOLD}else{MUTED},16.0);prompt(c,if focus==Some(1){3}else{8},287.0,574.0);c.line(325.0,580.0,332.0,587.0,GOLD);c.line(332.0,587.0,339.0,580.0,GOLD);c.hit(30.0,568.0,322.0,36.0,Action::Workbench(29,0));
  c.card(30.0,638.0,322.0,34.0,focus==Some(2));let inset=prompt(c,0,38.0,643.0);c.text(38.0+inset,647.0,if builder::automatic_damage(){"Find recommended builds"}else{"Search available equipment"},TEXT,16.0);c.hit(30.0,638.0,322.0,34.0,Action::Workbench(18,0));
- c.paragraph(34.0,689.0,315.0,if builder::automatic_damage(){"Ranks by weapon priorities; EFR shown separately."}else{s.status},MUTED,13.0,0,3);
+ c.paragraph(34.0,689.0,315.0,if builder::automatic_damage(){"Ranks by 50-hit weak-point damage; priorities break ties."}else{s.status},MUTED,13.0,0,3);
  let query=core::str::from_utf8(&u.query[..u.len]).unwrap_or("");c.card(382.0,164.0,864.0,37.0,u.pc_search);c.text(395.0,174.0,if query.is_empty(){"Type to search skills..."}else{query},MUTED,17.0);c.hit(382.0,164.0,864.0,37.0,Action::Search);
  prompt(c,6,382.0,211.0);prompt(c,7,1220.0,211.0);let mut x=416.0;for(i,category)in bench::SkillCategory::ALL.iter().enumerate(){let width=[82.0,210.0,150.0,150.0,170.0][i];c.card(x,207.0,width,32.0,*category==bench::state().skill_category);c.text(x+13.0,215.0,category.label(),if *category==bench::state().skill_category{GOLD}else{TEXT},16.0);c.hit(x,207.0,width,32.0,Action::Workbench(27,i));x+=width+8.0;}
  let start=u.selected/builder::SKILL_PAGE*builder::SKILL_PAGE;
@@ -152,6 +152,8 @@ fn result(c:&Canvas){
    let e=crate::set_efr::estimate(w.attack,affinity,sharp,effective);let mut text=Text::new();let _=write!(text,"Set raw {:.0}   Affinity {}%",e.raw,e.affinity);c.text(563.0,206.0,text.str(),TEXT,14.0);
    text=Text::new();let _=write!(text,"Raw EFR {:.1}",e.efr);c.text(563.0,230.0,text.str(),GOLD,16.0);
    text=Text::new();let _=write!(text,"Weak-point EFR {:.1}",e.weak_efr);c.text(563.0,252.0,text.str(),GOLD,16.0);
+   let sustained=s.offense.and_then(|weapon|crate::set_offense::sustained(weapon,&s.totals.points));
+   if w.kind<11{if let Some(avg)=sustained{text=Text::new();let _=write!(text,"{}-hit average {:.1} - Weak-point {:.1}",crate::set_offense::SUSTAINED_HITS,avg.raw,avg.weak_raw);c.text(563.0,276.0,text.str(),0xff9ecfb6,12.0);}}
    let mut element_y=300.0;
    if let Some(base)=s.equipped_metrics{
     text=Text::new();let _=write!(text,"Equipped EFR {:.1} - Weak-point {:.1}",base.raw,base.weak_raw);c.text(563.0,element_y,text.str(),MUTED,12.0);element_y+=19.0;
@@ -162,6 +164,7 @@ fn result(c:&Canvas){
     let elem=crate::set_efr::element(base,tree,w.kind,sharp,e.affinity,e.weak_affinity,effective);if let Some(icon)=crate::ui_pixels::stat(key){c.sprite(icon,563.0,element_y-2.0,18.0);}text=Text::new();let _=write!(text,"{} {:.0} - Effective {:.1} - Weak-point {:.1}",key,elem.value,elem.effective,elem.weak_effective);c.text(587.0,element_y,text.str(),GOLD,13.0);element_y+=23.0;
    }
 
+   if let Some(avg)=sustained.filter(|a|w.kind<11&&a.element>0.0){text=Text::new();let _=write!(text,"{}-hit element average {:.1} - Weak-point {:.1}",crate::set_offense::SUSTAINED_HITS,avg.element,avg.weak_element);c.text(563.0,element_y,text.str(),0xff9ecfb6,12.0);element_y+=21.0;}
    text=Text::new();let _=write!(text,"{} - unbuffed - Affinity on weak points: {}%",sharp.map_or("Before ammo modifiers",|i|["Max red","Max orange","Max yellow","Max green","Max blue","Max white","Max purple"][i as usize]),e.weak_affinity);c.text(563.0,element_y,text.str(),MUTED,11.0);c.text(563.0,element_y+18.0,"Separate estimates; before attack modifiers / hitzones. No items or arts.",MUTED,10.0);stats_y=element_y+61.0;
   }else{c.paragraph(563.0,206.0,370.0,if expanded.is_none(){"EFR unavailable: this skill interaction is unverified."}else{"EFR unavailable: weapon affinity or sharpness is unknown."},MUTED,12.0,0,2);stats_y=if w.kind<11&&expanded.is_some(){334.0}else{266.0};}
  }else{c.text(563.0,206.0,"EFR needs a matching equipped weapon, not a generic profile.",MUTED,12.0);stats_y=254.0;}
