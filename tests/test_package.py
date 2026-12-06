@@ -14,6 +14,7 @@ EXPECTED = {
     PLUGIN, "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "SHA256SUMS",
     "licenses/MHGenDatabase-MIT.txt", "licenses/Forge-RS-MIT.txt",
     "licenses/mhgu-rng-MIT.txt", "licenses/OpenSans-OFL.txt",
+    "licenses/NotoSerifDisplay-OFL.txt",
     "licenses/HuntLog-MIT.txt", "licenses/MHGURecomp-MIT.txt",
     "licenses/location-art-provenance.txt", "licenses/location-art-sources.json",
     "licenses/location-maps-provenance.txt", "licenses/weapon-art-sources.json",
@@ -55,6 +56,8 @@ class PackageTests(unittest.TestCase):
                 self.assertEqual(archive.read("LICENSE"), (ROOT / "LICENSE").read_bytes())
                 notices = archive.read("THIRD_PARTY_NOTICES.md").decode()
                 self.assertIn("CAPCOM", notices)
+                self.assertIn("Noto Serif Display Medium", notices)
+                self.assertIn(b"Copyright 2022 The Noto Project Authors", archive.read("licenses/NotoSerifDisplay-OFL.txt"))
                 self.assertIn("does not relicense", notices)
                 sums = dict(line.split("  ", 1)[::-1] for line in
                             archive.read("SHA256SUMS").decode().splitlines())

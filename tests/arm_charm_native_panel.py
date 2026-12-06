@@ -33,7 +33,14 @@ def observer(cpu,at,size,ctx):
  return False
 n['storage_callback']=observer
 
-n['call'](n['symbols']['forge_onInit']);n['hid'](0);out=n['render']();assert '<ICON ANALOG_RS>'in labels[6];assert 'Charm Sniper'not in out,'old overlay was drawn'
+# Existing UI mods may already own the native refresh, colour and transaction
+# entries. Forge must receive chained registrations rather than losing hooks.
+for pc in [0x624bf8,0x624d00,0x38a6a4]:
+ put(M+pc,0xe51ff004);put(M+pc+4,original)
+n['call'](n['symbols']['forge_onInit']);assert 'color'in hooks and 'batch'in hooks,hooks;n['hid'](0);out=n['render']();assert '<ICON ANALOG_RS>'in labels[6];assert 'Charm Sniper'not in out,'old overlay was drawn'
+# An earlier native refresh can reset the Appraise label without changing our
+# collapsed panel text. The next render must restore its hold-R3 hint anyway.
+labels[6]='Appraise';n['render']();assert 'Hold <ICON ANALOG_RS>'in labels[6],labels
 # R3 alone opens the native expansion, and remains available to native input.
 assert n['hid'](1<<5)==1<<5;n['render']();n['hid'](0);n['render']()
 assert 'Charm Sniper'in labels[7],labels
@@ -43,7 +50,7 @@ assert struct.unpack('<f',u.mem_read(banks[26]+0x94,4))[0]==430.
 assert struct.unpack('<f',u.mem_read(banks[48]+0x94,4))[0]==430.,'storage-count timer group overlaps predictions'
 n['call'](hooks['color'],ui,0,0)
 assert n['get'](banks[7]+0x200+0xbc)==0xffffffff,'native disabled grey overwrote prediction text'
-assert 'Input lead: 0ms (change in settings)' in labels[7],labels[7]
+assert 'Input lead: 0ms (estimate only; uncalibrated)' in labels[7],labels[7]
 assert '[-]'not in labels[7]and '[+]'not in labels[7]
 assert '<ICON PAD_L> / <ICON PAD_R>: choose desired'in labels[7],labels[7]
 assert '<ICON ANALOG_LS>'in labels[7],labels[7]
@@ -62,7 +69,7 @@ print('PASS: native Appraise R3 glyph; R3 toggles native frame; restores layout;
 n['hid'](1<<5);n['render']();n['hid'](0)
 for _ in range(1600):
  n['render']()
- if 'Next:'in labels[7] or 'APPRAISE NOW'in labels[7]:break
+ if ' RNG;'in labels[7]:break
 else:raise AssertionError('No target found')
 # Let multiple different desired charms populate, then select without mouse input.
 def press(bits):
@@ -100,7 +107,7 @@ assert n['hid'](1)==1,'native Appraise blocked after choosing desired charm'
 n['hid'](0);n['render']()
 print('PASS: controller desired selection, pinned highlight, full batch paging, and native Appraise passthrough')
 n['call'](hooks['batch'],app);out=n['render']()
-assert any(('Missed by ~'in t and 'frames' in t and 'ms too soon'in t)or 'Desired charm obtained'in t for t in out),out
+assert any(('Missed by ~'in t and 'frames' in t and 'ms too soon'in t)or ('Appraised too soon'in t and 'RNG advances'in t)or 'Desired charm obtained'in t for t in out),out
 assert struct.unpack('<f',u.mem_read(banks[4]+0xa4,4))[0]==1.
 assert n['hid'](1)==1
 print('PASS: native Appraise observer retains actual result feedback and restores the borrowed widgets')

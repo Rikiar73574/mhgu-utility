@@ -18,11 +18,14 @@ pub fn show(owner:u32,expanded:bool,text:&str)->bool{unsafe{
   s.owner=owner;s.ui=ui;s.frame=frame;s.timer=timer;s.message=m;s.scale=get(frame+0xa4);s.y=[get(timer[0]+0x94),get(timer[1]+0x94)];for(i,off)in[0xc0,0xc4,0xcc,0xbc,0xc8].iter().enumerate(){s.style[i]=get(m+off);}s.dirty=true;
  }
  let bytes=text.as_bytes();let n=bytes.len().min(767);if s.len!=n||s.text[..n]!=bytes[..n]||s.expanded!=expanded{s.text[..n].copy_from_slice(&bytes[..n]);s.text[n]=0;s.len=n;s.dirty=true;}if s.expanded&&!expanded{ptr::write_volatile((owner+0x55)as*mut u8,1);}s.expanded=expanded;
+ // Native label refresh or another UI mod may overwrite this between renders.
+ // Keep the entry hint alive even while collapsed and without our refresh hook.
+ label(s.ui,6,c"Appraise  Hold <ICON ANALOG_RS> / F8".as_ptr().cast());
  apply(s);true
 }}
 fn apply(s:&mut State){
  if !s.dirty{return;}s.dirty=false;
- label(s.ui,6,c"Appraise  <ICON ANALOG_RS>".as_ptr().cast());
+ label(s.ui,6,c"Appraise  Hold <ICON ANALOG_RS> / F8".as_ptr().cast());
  if s.expanded{
   // Native frame uses 20px edge units: 7.5 is the original 150px menu.
   put(s.frame+0xa4,18.0f32.to_bits());dirty(s.frame);
@@ -43,7 +46,11 @@ fn restore(s:&State){
 pub fn close(){unsafe{let s=&mut*STATE.0.get();if s.owner==0{return;}let mgr=get(at(0x1a99458));if valid(mgr)&&get(mgr+0x174)==s.owner&&get(s.owner)==at(0x195332c){restore(s);ptr::write_volatile((s.owner+0x55)as*mut u8,1);}*s=State::new();}}
 #[repr(C)]struct Hook([u32;19]);static mut HOOK:Hook=Hook([0;19]);static mut ORIGINAL:u32=0;static mut COLOR_HOOK:Hook=Hook([0;19]);static mut COLOR_ORIGINAL:u32=0;
 unsafe extern "C"{#[link_name="forge_hook_create"]fn hook(out:*mut Hook,target:u32,detour:u32,original:*mut u32)->*mut Hook;}
-pub fn install(){unsafe{let p=at(0x824bf8);if get(p)==0xe92d4070{hook(&raw mut HOOK,p,refresh as*const()as u32,&raw mut ORIGINAL);}let p=at(0x824d00);if get(p)==0xe92d41f0{hook(&raw mut COLOR_HOOK,p,colors as*const()as u32,&raw mut COLOR_ORIGINAL);}}}
+// Forge replaces the first two instructions with LDR pc + trampoline address.
+// Chain through Forge instead of silently abandoning labels when another mod
+// installed an earlier hook at this same verified native entry.
+fn entry(p:u32,stock:u32)->bool{get(p)==stock||(get(p)==0xe51ff004&&get(p+4)!=0&&get(p+4)&3==0)}
+pub fn install(){unsafe{let p=at(0x824bf8);if entry(p,0xe92d4070){hook(&raw mut HOOK,p,refresh as*const()as u32,&raw mut ORIGINAL);}let p=at(0x824d00);if entry(p,0xe92d41f0){hook(&raw mut COLOR_HOOK,p,colors as*const()as u32,&raw mut COLOR_ORIGINAL);}}}
 // Native selection/disabled recolouring runs every game frame, after label refresh.
 // Keep our borrowed text readable without enabling the native Send to Box action.
 unsafe extern "C" fn colors(ui:u32,entries:u32,selected:u32){unsafe{let f:unsafe extern "C" fn(u32,u32,u32)=mem::transmute(COLOR_ORIGINAL);f(ui,entries,selected);let s=&*STATE.0.get();if ui==s.ui&&s.owner!=0&&s.expanded{put(s.message+0xbc,0xffffffff);put(s.message+0xf0,get(s.message+0xf0)|0x10000);}}}

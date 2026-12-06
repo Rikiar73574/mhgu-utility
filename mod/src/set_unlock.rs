@@ -168,6 +168,8 @@ pub fn armor_rank_allowed(rarity:u8,hr:Option<u16>,hub_override:u8)->bool{
   recipe_available(gate(&Direct,forge::mem::text_addr(),g),&ids[..materials.len()],material)
  }
  fn prepared()->bool{ready()&&unsafe{(*STATE.0.get()).progress==quest_data::QUESTS.len()}}
+ /// Quest-source reachability only: no remembered recipe, past acquisition or stock fallback.
+ pub fn weapon_material(item:u16)->Option<bool>{if prepared(){planned_material(item)}else{None}}
  pub fn decoration(native:u16)->Option<bool>{
   if !prepared(){return None;}let deco=set_data::DECO.iter().find(|d|d.native==native)?;
   alternatives(set_data::RECIPES[deco.recipe as usize..deco.recipe as usize+deco.recipe_count as usize].iter().map(|r|recipe(r.gate,&set_data::MATERIALS[r.material as usize..r.material as usize+r.material_count as usize])))

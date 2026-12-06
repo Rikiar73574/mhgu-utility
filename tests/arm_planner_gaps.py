@@ -1,6 +1,7 @@
 """Incomplete recipes, no eligible route and refreshed eligibility retain honest state."""
 import os,re,subprocess,sys,tempfile
 from pathlib import Path
+from weapon_fixture_data import weapon_source
 if len(sys.argv)==1:
  for case in ('empty','zero','no_route','stale','partial'):subprocess.run([sys.executable,__file__,case],check=True)
  raise SystemExit
@@ -16,7 +17,7 @@ with tempfile.TemporaryDirectory() as d:
  elif case in ('no_route','stale','partial'):
   if case=='stale':pattern='name:"LR Ore Materials",quantity:4,points:true'
   else:pattern='name:"Disc Stone",quantity:2,points:false'
-  line=next(s for s in (ROOT/'build/generated/weapon_data.rs').read_text().splitlines() if pattern in s and 'LR Ore Materials' in s)
+  line=next(s for s in weapon_source(ROOT/'build/generated/weapon_data.rs').splitlines() if pattern in s and 'LR Ore Materials' in s)
   text=re.search(r'key:(\d+)',line)[1]+' 0\n'
  path.write_text(text);os.environ['COMPENDIUM_PREVIEW_WISHLIST']=str(path)
  sys.path.insert(0,str(ROOT/'tools'));import preview_app as p

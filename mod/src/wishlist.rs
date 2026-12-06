@@ -8,11 +8,11 @@ struct State{entries:[Wish;64],len:usize,loaded:bool,error:bool}
 struct Local(UnsafeCell<State>);unsafe impl Sync for Local{}
 static STATE:Local=Local(UnsafeCell::new(State{entries:[EMPTY;64],len:0,loaded:false,error:false}));
 pub const ARMOR_BASE:usize=65536;
-#[derive(Clone,Copy)]pub enum Materials{Weapon(&'static [weapon_data::Material]),Armor(usize,usize)}
+#[derive(Clone,Copy)]pub enum Materials{Weapon(&'static [weapon_data::Ingredient]),Armor(usize,usize)}
 impl Materials{
  pub fn len(self)->usize{match self{Self::Weapon(s)=>s.len(),Self::Armor(_,n)=>n}}
  pub fn get(self,i:usize)->Option<weapon_data::Material>{match self{
-  Self::Weapon(s)=>s.get(i).map(|m|weapon_data::Material{entry:m.entry,name:m.name,quantity:m.quantity,points:m.points,key:m.key}),
+  Self::Weapon(s)=>s.get(i).map(weapon_data::Ingredient::material),
   Self::Armor(start,n)=>{if i>=n{return None;}let &(entry,name,quantity,flags)=super::armor_data::MATERIALS.get(start+i)?;Some(weapon_data::Material{entry,name:super::armor_data::MATERIAL_NAMES[name as usize],quantity,points:flags&1!=0,key:flags&2!=0})}
  }}
  pub fn iter(self)->impl Iterator<Item=weapon_data::Material>{(0..self.len()).filter_map(move|i|self.get(i))}

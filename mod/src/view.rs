@@ -11,6 +11,10 @@ impl Canvas{
  fn hovered(&self,x:f32,y:f32,w:f32,h:f32)->bool{let io=imgui::get_io();let m=io.MousePos;let p=self.v(x,y);self.desktop&&(io.MouseDelta.x!=0.0||io.MouseDelta.y!=0.0||io.MouseClicked[0])&&m.x>=p.x&&m.x<p.x+w*self.s&&m.y>=p.y&&m.y<p.y+h*self.s}
  fn v(&self,x:f32,y:f32)->ImVec2{ImVec2{x:self.x+x*self.s,y:self.y+y*self.s}}
  fn rect(&self,x:f32,y:f32,w:f32,h:f32,c:u32){self.d.add_rect_filled(self.v(x,y),self.v(x+w,y+h),c,1.0*self.s);}
+ // The paper-doll cutout uses adjoining opaque fills. Rounded/antialiased
+ // edges leave hairline seams where those backgrounds meet at UI scales.
+ fn background(&self,x:f32,y:f32,w:f32,h:f32){let snap=|v:f32|((v+if v<0.0{-0.5}else{0.5})as i32)as f32;let a=self.v(x,y);let b=self.v(x+w,y+h);self.d.add_rect_filled(ImVec2{x:snap(a.x),y:snap(a.y)},ImVec2{x:snap(b.x),y:snap(b.y)},BG,0.0);}
+ fn heading(&self,x:f32,y:f32,t:&str,size:f32){super::game_ui::heading(&self.d,size*self.s,self.v(x,y),t);}
  fn line(&self,x:f32,y:f32,x2:f32,y2:f32,c:u32){self.d.add_line(self.v(x,y),self.v(x2,y2),c,self.s);}
  fn text(&self,x:f32,y:f32,t:&str,c:u32,size:f32){super::game_ui::text(&self.d,self.f,size*self.s,self.v(x,y),c,t);}
  fn paragraph(&self,x:f32,y:f32,w:f32,t:&str,color:u32,size:f32,skip:usize,limit:usize)->usize{
@@ -39,10 +43,12 @@ pub(super) fn draw(u:&mut Ui){
  let native=|x:f32,y:f32|{let p=c.v(x,y);[((p.x-(size.x-1280.0*game_scale)/2.0)/game_scale)as i32,((p.y-(size.y-720.0*game_scale)/2.0)/game_scale)as i32]};
  let left=native(218.0,218.0);let right=native(518.0,630.0);
  let model=super::armor::active(u)&&!u.typing&&super::armor_preview::request(super::armor::index(u),[left[0],left[1],right[0],right[1]]);
- if model{c.rect(0.0,0.0,218.0,800.0,BG);c.rect(218.0,0.0,300.0,218.0,BG);c.rect(218.0,630.0,300.0,170.0,BG);c.rect(518.0,0.0,762.0,800.0,BG);}else{c.rect(0.0,0.0,1280.0,800.0,BG);}
+ if model{c.background(0.0,0.0,218.0,800.0);c.background(218.0,0.0,300.0,218.0);c.background(218.0,630.0,300.0,170.0);c.background(518.0,0.0,762.0,800.0);}else{c.background(0.0,0.0,1280.0,800.0);}
  c.frame(0,0.0,0.0,1280.0,800.0,u32::MAX);
  let title=c.v(8.0,6.0);super::game_ui::title(&c.d,[title.x,title.y,1264.0*s,39.0*s]);
- c.text(56.0,16.0,"MHGU Utility",TEXT,20.0);c.hint(305.0,17.0,"A: Back",TEXT,15.0);c.hit(305.0,5.0,95.0,35.0,Action::Back);c.text(1050.0,17.0,"Prev       Next",TEXT,15.0);c.hit(1040.0,5.0,80.0,35.0,Action::Page(false));c.hit(1120.0,5.0,95.0,35.0,Action::Page(true));
+ c.heading(25.0,14.0,"MHGU Utility",22.0);
+ c.text(1000.0,18.0,"Prev",MUTED,13.0);c.hit(990.0,5.0,60.0,35.0,Action::Page(false));c.text(1061.0,18.0,"Next",MUTED,13.0);c.hit(1051.0,5.0,60.0,35.0,Action::Page(true));
+ let back=c.prompt(2,1150.0,11.0,24.0);c.text(1150.0+back,17.0,"Back",MUTED,15.0);c.hit(1144.0,5.0,100.0,35.0,Action::Back);
  c.line(190.0,51.0,190.0,748.0,EDGE);c.text(18.0,70.0,"Navigation",MUTED,14.0);
  for(i,name)in["Items","Weapons","Locations","Wishlist","Armor","Set Builder","Charm Sniper"].iter().enumerate(){let y=108.0+i as f32*55.0;c.hit(10.0,y-9.0,170.0,44.0,Action::Tab(i));if i==u.tab as usize{c.card(10.0,y-9.0,170.0,44.0,true);for row in 0..5{let width=(5-row)as f32;c.rect(20.0,y+6.0+row as f32, width,1.0,GOLD);c.rect(20.0,y+6.0-row as f32,width,1.0,GOLD);}}c.text(38.0,y,name,if i==u.tab as usize{GOLD}else{TEXT},20.0);}
  c.hint(18.0,493.0,"LB / RB",CYAN,16.0);c.text(18.0,518.0,"Switch section",MUTED,14.0);c.button(3,18.0,656.0,"Select");c.button(2,18.0,685.0,"Back");if u.tab<5{c.button(1,18.0,714.0,"Search");}
@@ -180,7 +186,7 @@ fn weapon_details(c:&Canvas,u:&Ui){
    if i==u.link&&!u.tree_focus&&u.panel_entered{c.rect(617.0,y-3.0,622.0,38.0,0xff344665);c.rect(617.0,y-3.0,3.0,38.0,CYAN);}
    if item.entry!=65535{c.hit(617.0,y-3.0,622.0,38.0,Action::Material(i));}
    if let Some(icon)=super::ui_pixels::ITEMS.get(item.entry as usize){c.sprite(*icon as usize,630.0,y,25.0);}
-   c.clip(666.0,y,412.0,33.0);c.text(666.0,y+3.0,item.name,TEXT,18.0);c.endclip();
+   c.clip(666.0,y,412.0,33.0);c.text(666.0,y+3.0,item.name(),TEXT,18.0);c.endclip();
    let mut qty=Text::new();let _=write!(qty,"{}{}",item.quantity,if item.points{" pts"}else{""});c.text(1160.0,y+3.0,qty.str(),CYAN,18.0);
    if item.key{c.text(1091.0,y+7.0,"Key",MUTED,13.0);}
    c.line(630.0,y+35.0,1226.0,y+35.0,EDGE);
@@ -369,15 +375,20 @@ fn armor_details(c:&Canvas,u:&Ui){
  c.text(550.0,301.0,"Slots",MUTED,14.0);for n in 0..3{c.sprite(if n<a.slots{super::ui_pixels::SLOT}else{super::ui_pixels::NO_SLOT},660.0+n as f32*25.0,298.0,23.0);}
  for(i,label)in ["Fire","Water","Thunder","Ice","Dragon"].iter().enumerate(){let y=332.0+i as f32*22.0;let mut value=Text::new();let _=write!(value,"{}",a.resist[i]);c.text(550.0,y,label,MUTED,14.0);c.text(730.0,y,value.str(),TEXT,14.0);}
  for(i,&(name,points))in super::armor_data::SKILLS.iter().skip(a.skill as usize).take(a.skill_count as usize).enumerate(){let y=458.0+i as f32*23.0;let mut value=Text::new();let _=write!(value,"{:+}",points);c.text(550.0,y,super::armor_data::SKILL_NAMES[name as usize],MUTED,14.0);c.text(744.0,y,value.str(),TEXT,14.0);}
- c.card(818.0,178.0,434.0,452.0,false);c.text(834.0,194.0,"Crafting materials",CYAN,18.0);
+ c.card(818.0,178.0,434.0,452.0,false);c.text(834.0,194.0,"Crafting materials",CYAN,18.0);c.text(1112.0,215.0,"Owned / Need",MUTED,11.0);
  let items=super::armor::materials(id);let start=u.link/8*8;
  if items.len()==0{c.text(834.0,245.0,"No forge recipe in the source database",MUTED,15.0);}
- for(i,m)in items.iter().enumerate().skip(start).take(8){let y=237.0+(i-start)as f32*39.0;if i==u.link{c.rect(830.0,y-5.0,408.0,35.0,0xff303f5c);}if let Some(icon)=super::ui_pixels::ITEMS.get(m.entry as usize){c.sprite(*icon as usize,836.0,y-2.0,24.0);}c.clip(870.0,y,274.0,30.0);c.text(870.0,y,m.name,TEXT,16.0);c.endclip();let mut qty=Text::new();let _=write!(qty,"×{}{}",m.quantity,if m.points{" pts"}else{""});c.text(1153.0,y,qty.str(),CYAN,16.0);if m.entry!=65535{c.hit(831.0,y-5.0,407.0,35.0,Action::Entry(m.entry as usize));}}
+ for(i,m)in items.iter().enumerate().skip(start).take(8){let y=237.0+(i-start)as f32*39.0;if i==u.link{c.rect(830.0,y-5.0,408.0,35.0,0xff303f5c);}if let Some(icon)=super::ui_pixels::ITEMS.get(m.entry as usize){c.sprite(*icon as usize,836.0,y-2.0,24.0);}c.clip(870.0,y,235.0,30.0);c.text(870.0,y,m.name,TEXT,16.0);c.endclip();
+  let stock=if m.points{None}else{super::inventory::owned(m.entry)};let mut qty=Text::new();
+  if m.points{let _=write!(qty,"{} pts",m.quantity);}else if let Some(stock)=stock{let _=write!(qty,"{} / {}",stock.total(),m.quantity);}else{let _=write!(qty,"? / {}",m.quantity);}
+  c.clip(1110.0,y,128.0,30.0);c.text(1112.0,y,qty.str(),stock.map_or(MUTED,|n|if n.total()>=u32::from(m.quantity){0xff89c48a}else{CYAN}),14.0);c.endclip();
+  if m.entry!=65535{c.hit(831.0,y-5.0,407.0,35.0,Action::Entry(m.entry as usize));}}
+
  c.hint(837.0,550.0,"Y  Add full set to wishlist",CYAN,16.0);c.hit(830.0,540.0,408.0,36.0,Action::ArmorSetWish);
  c.hint(837.0,589.0,if super::wishlist::failed(){"Wishlist save failed"}else if super::wishlist::contains(node,0){"R3  Remove from wishlist"}else{"R3  Add to wishlist"},CYAN,16.0);c.hit(830.0,579.0,408.0,36.0,Action::ArmorWish);
  }
  c.card(218.0,647.0,165.0,83.0,u.armor_overview);c.hit(218.0,647.0,165.0,83.0,Action::ArmorOverview);c.text(232.0,668.0,"Full set",CYAN,18.0);c.text(232.0,696.0,"Stats & skills",MUTED,14.0);
- for(i,piece)in super::armor_data::ARMOR.iter().enumerate().filter(|(_,p)|p.family==a.family){let x=391.0+piece.slot as f32*173.0;c.card(x,647.0,165.0,83.0,!u.armor_overview&&i==id);c.hit(x,647.0,165.0,83.0,Action::Armor(i));c.sprite(super::ui_pixels::ARMOR_ICONS[piece.slot as usize],x+8.0,655.0,24.0);c.text(x+40.0,659.0,super::armor::SLOTS[piece.slot as usize],CYAN,14.0);c.clip(x+8.0,686.0,149.0,38.0);c.text(x+8.0,689.0,piece.name,TEXT,15.0);c.endclip();}
+ for(i,piece)in super::armor_data::ARMOR.iter().enumerate().filter(|(_,p)|p.family==a.family){let x=391.0+piece.slot as f32*173.0;c.card(x,647.0,165.0,83.0,!u.armor_overview&&i==id);c.hit(x,647.0,165.0,83.0,Action::Armor(i));c.sprite(super::ui_pixels::ARMOR_ICONS[piece.slot as usize],x+8.0,655.0,24.0);c.text(x+40.0,659.0,super::armor::SLOTS[piece.slot as usize],CYAN,14.0);c.clip(x+8.0,686.0,149.0,25.0);c.text(x+8.0,689.0,piece.name,TEXT,15.0);c.endclip();if super::set_player::snapshot().status==super::set_player::Status::Ready{let owned=super::set_player::snapshot().owns(piece.slot,piece.native);c.text(x+8.0,714.0,if owned{"Owned"}else{"Missing"},if owned{0xff89c48a}else{MUTED},10.0);}}
 
 }
 

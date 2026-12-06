@@ -224,7 +224,7 @@ fn weapon_priorities_require_matching_element_status_and_weapon(){
  assert_eq!(gs.preference(27).0,4);assert_eq!(gs.preference(32).0,4);
  assert_eq!(gs.preference(89).0,0);assert_eq!(gs.preference(85).0,2);
  let lance=PriorityProfile{weapon:6,..gs};assert_eq!(lance.preference(85).0,2);assert!(lance.preference(85).1>gs.preference(85).1);
- let horn=PriorityProfile{weapon:5,..gs};assert_eq!(horn.preference(89).0,3);
+ let horn=PriorityProfile{weapon:5,..gs};assert_eq!(horn.preference(89).0,2);
  let raw=PriorityProfile{element:0,..gs};assert_eq!(raw.preference(27).0,0);assert_eq!(raw.preference(74).0,0);
  let poison=PriorityProfile{status:1,..raw};assert_eq!(poison.preference(33).0,4);
  let blast=PriorityProfile{status:92,..raw};assert_eq!(blast.preference(33).0,0);assert_eq!(blast.preference(92).0,4);
@@ -254,7 +254,7 @@ fn category_order_and_skill_order_change_build_preference(){
  p.order=[0,1,2,3];p.trees[70]=200;
  let mut expert=Totals{points:[0;206],present:[false;206]};expert.points[70]=10;
  assert!(p.rank(&expert,[(18,10),(70,10)].into_iter())<p.rank(&attack,[(18,10),(70,10)].into_iter()));
- assert_eq!(p.preference(77).0,3,"Focus has its own weapon-support category");
+ assert_eq!(p.preference(77).0,4,"Focus is a primary GS recommendation");
 }
 
 #[test]
@@ -294,4 +294,31 @@ fn five_attack_only_charms_reduce_to_one_without_losing_tradeoffs(){
  let mut ids=[0;8];let n=charm_frontier(charms.len(),&mut ids,|i|charms[i]);assert_eq!(&ids[..n],&[4]);
  charms.extend([(1,[(18,4),(0,0)]),(0,[(18,4),(40,2)]),(0,[(18,5),(0,0)])]);
  let n=charm_frontier(charms.len(),&mut ids,|i|charms[i]);assert_eq!(&ids[..n],&[4,5,6]);
+}
+
+#[test]
+fn guide_defaults_distinguish_weapon_core_and_optional_skills(){
+ let gs=PriorityProfile::new(0,0,0);let ls=PriorityProfile::new(1,0,0);let db=PriorityProfile::new(3,30,0);let hh=PriorityProfile::new(5,0,0);
+ assert_eq!(gs.preference(77).0,4,"GS Focus belongs among primary recommendations");
+ assert!(ls.preference(77).0<=2,"LS should not inherit GS Focus priority");
+ assert!(ls.preference(42).0<=2,"Quick Sheathe is not a universal LS core skill");
+ assert_eq!(db.preference(36).0,4,"DB sharpness preservation is a core recommendation");
+ assert_eq!(PriorityProfile::new(10,0,0).preference(36).0,4);
+ assert_eq!(PriorityProfile::new(7,0,0).preference(36).0,4);
+ assert!(hh.preference(89).0<=2,"Maestro is optional, not the top HH recommendation");
+ assert!(db.preference(30).1>db.preference(32).1,"specific elemental skill is preferred to general Element Up");
+ for weapon in 0..14{let p=PriorityProfile::new(weapon,0,0);assert!(p.preference(71).1>p.preference(18).1);}
+ for weapon in [11,12,13]{let p=PriorityProfile::new(weapon,0,0);for t in [48,49,50,51,66]{assert_eq!(p.preference(t).0,0,"do not guess a shot type");}}
+}
+
+#[test]
+fn recommendations_influence_order_without_changing_damage_values(){
+ let gs=PriorityProfile::new(0,0,0);
+ let mut focus=Totals{points:[0;206],present:[false;206]};focus.points[77]=10;focus.points[71]=10;
+ let mut attack=Totals{points:[0;206],present:[false;206]};attack.points[18]=20;attack.points[71]=10;
+ let rows=[(77,10),(71,10),(18,20)];
+ assert!(gs.recommendation_rank(&focus,rows.into_iter(),243_000)<gs.recommendation_rank(&attack,rows.into_iter(),270_000));
+ assert!(gs.recommendation_rank(&focus,rows.into_iter(),250_000)<gs.recommendation_rank(&focus,rows.into_iter(),243_000),"real damage breaks equal recommendation scores");
+ let mut custom=gs;custom.groups[77]=4;
+ assert!(custom.recommendation_rank(&attack,rows.into_iter(),270_000)<custom.recommendation_rank(&focus,rows.into_iter(),243_000));
 }

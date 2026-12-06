@@ -3,9 +3,33 @@ use core::cell::UnsafeCell;
 use crate::{armor_data as armor,set_data as data,set_solver as solver,set_player as player,set_skills as skills,Ui};
 use crate::set_solver::Catalog as _;
 pub const LIMIT:usize=24;
+const NO_WEAPON:u16=u16::MAX;
+#[cfg(target_arch="arm")]
+const JOINT_CAPACITY:usize=crate::set_weapons::MAX_WEAPONS+1;
+// Only undecorated coordinate incumbents and their cursors are retained for
+// every weapon. Armor/charm/jewel catalog indices stay fixed for the search.
+#[cfg(target_arch="arm")]
+#[derive(Clone,Copy)]
+struct JointTrack{armor:[u16;5],charm:u16,index:u16,group:u8,passes:u8,phase:u8}
+#[cfg(target_arch="arm")]
+impl JointTrack{const fn new()->Self{Self{armor:[0;5],charm:0,index:0,group:0,passes:0,phase:0}}}
+
 #[derive(Clone,Copy,PartialEq,Eq)]pub enum Phase{Choose,Preparing,Searching,Paused,Complete,Unavailable}
 struct Opening{candidate:solver::Solution,score:[u32;13],group:usize,index:usize,pass:u8,changed:bool}
 pub struct State{
+ pub result_weapons:[u16;LIMIT],pub joint:bool,joint_target:u8,
+ actual_equipped_weapon:Option<(usize,u8,u8,u8)>,search_weapon:Option<usize>,cached_weapon:u16,
+ #[cfg(target_arch="arm")]weapon_pool:crate::set_weapons::Pool,
+ #[cfg(target_arch="arm")]joint_nodes:[u16;JOINT_CAPACITY],
+ #[cfg(target_arch="arm")]joint_tracks:[JointTrack;JOINT_CAPACITY],
+ #[cfg(target_arch="arm")]joint_count:usize,
+ #[cfg(target_arch="arm")]joint_scan:usize,
+ #[cfg(target_arch="arm")]joint_cursor:usize,
+ #[cfg(target_arch="arm")]joint_first:usize,
+ #[cfg(target_arch="arm")]joint_ready:bool,
+ #[cfg(target_arch="arm")]joint_work:u64,
+ #[cfg(target_arch="arm")]joint_required:[Option<solver::Solution>;4],
+
  pub phase:Phase,pub status:&'static str,pub goals:[usize;6],pub goal_count:usize,pub show_results:bool,
  pub wish_report:Option<(u8,u8,u8,bool)>,pub result:usize,pub piece:usize,pub jewels:bool,pub jewel_row:usize,pub results:[Option<solver::Solution>;LIMIT],pub count:usize,pub visited:u64,
  pub effect:Option<usize>,pub effect_line:usize,pub effect_lines:usize,pub skills:bool,pub skill_row:usize,pub skill_rows:[u8;206],pub skill_count:usize,pub active_count:usize,pub totals:skills::Totals,
@@ -16,18 +40,40 @@ pub struct State{
  solver:Option<solver::Solver>,bonus:Option<solver::DecorationRefiner>,bonus_penalties:u32,
 }
 struct Local(UnsafeCell<State>);unsafe impl Sync for Local{}
-static STATE:Local=Local(UnsafeCell::new(State{phase:Phase::Choose,status:"Search by weapon and priorities, or choose optional required skills.",goals:[usize::MAX;6],goal_count:0,show_results:false,wish_report:None,result:0,piece:0,jewels:false,jewel_row:0,results:[None;LIMIT],count:0,visited:0,effect:None,effect_line:0,effect_lines:0,skills:false,skill_row:0,skill_rows:[0;206],skill_count:0,active_count:0,totals:skills::Totals{points:[0;206],present:[false;206]},offense:None,equipped_metrics:None,damage_focuses:0,seed_stage:0,seed_i:0,seed_j:1,seed_k:2,seed_singles:0,seed_ids:[0;32],seed_count:0,priority:None,cached:None,ranks:[[u32::MAX;12];LIMIT],search:skills::SearchBudget::new(),focus:None,focus_extra:None,focus_third:None,focus_mask:crate::set_focus::Mask::new(),focus_targets:[(0,u16::MAX,u16::MAX,0,0);data::ACTIVATIONS.len()],focus_scan:0,focus_count:0,focus_task:0,focus_found:0,equipped_weapon:None,weapon_slots:0,owned_only:false,owned_seed:false,bootstrapping:false,opening:None,opening_variants:[None;4],opening_variant:0,view_pinned:false,owned_started:0.0,available_count:[0;5],progress:0,armor_count:[0;5],jewel_count:0,charm_ids:[0;player::MAX_EQUIPMENT],charm_count:0,armor_ids:[[0;1200];5],jewel_ids:[0;256],owned:[0;player::MAX_EQUIPMENT],owned_count:0,solver:None,bonus:None,bonus_penalties:0}));
+impl State{const fn new()->Self{State{
+ result_weapons:[NO_WEAPON;LIMIT],joint:false,joint_target:255,actual_equipped_weapon:None,search_weapon:None,cached_weapon:NO_WEAPON,
+ #[cfg(target_arch="arm")]weapon_pool:crate::set_weapons::Pool::new(),
+ #[cfg(target_arch="arm")]joint_nodes:[NO_WEAPON;JOINT_CAPACITY],
+ #[cfg(target_arch="arm")]joint_tracks:[JointTrack::new();JOINT_CAPACITY],
+ #[cfg(target_arch="arm")]joint_count:0,
+ #[cfg(target_arch="arm")]joint_scan:0,
+ #[cfg(target_arch="arm")]joint_cursor:0,
+ #[cfg(target_arch="arm")]joint_first:0,
+ #[cfg(target_arch="arm")]joint_ready:false,
+ #[cfg(target_arch="arm")]joint_work:0,
+ #[cfg(target_arch="arm")]joint_required:[None;4],
+ phase:Phase::Choose,status:"Search by weapon and priorities, or choose optional required skills.",goals:[usize::MAX;6],goal_count:0,show_results:false,wish_report:None,result:0,piece:0,jewels:false,jewel_row:0,results:[None;LIMIT],count:0,visited:0,effect:None,effect_line:0,effect_lines:0,skills:false,skill_row:0,skill_rows:[0;206],skill_count:0,active_count:0,totals:skills::Totals{points:[0;206],present:[false;206]},offense:None,equipped_metrics:None,damage_focuses:0,seed_stage:0,seed_i:0,seed_j:1,seed_k:2,seed_singles:0,seed_ids:[0;32],seed_count:0,priority:None,cached:None,ranks:[[u32::MAX;12];LIMIT],search:skills::SearchBudget::new(),focus:None,focus_extra:None,focus_third:None,focus_mask:crate::set_focus::Mask::new(),focus_targets:[(0,u16::MAX,u16::MAX,0,0);data::ACTIVATIONS.len()],focus_scan:0,focus_count:0,focus_task:0,focus_found:0,equipped_weapon:None,weapon_slots:0,owned_only:false,owned_seed:false,bootstrapping:false,opening:None,opening_variants:[None;4],opening_variant:0,view_pinned:false,owned_started:0.0,available_count:[0;5],progress:0,armor_count:[0;5],jewel_count:0,charm_ids:[0;player::MAX_EQUIPMENT],charm_count:0,armor_ids:[[0;1200];5],jewel_ids:[0;256],owned:[0;player::MAX_EQUIPMENT],owned_count:0,solver:None,bonus:None,bonus_penalties:0}}}
+static STATE:Local=Local(UnsafeCell::new(State::new()));
 pub fn state()->&'static State{unsafe{&*STATE.0.get()}}
 fn mutable()->&'static mut State{unsafe{&mut*STATE.0.get()}}
 pub fn open(u:&mut Ui){u.tab=5;u.builder=true;u.selected=0;u.len=0;u.detail=usize::MAX;u.dirty=true;let s=mutable();s.show_results=false;s.effect=None;capture(s);}
 fn capture(s:&mut State)->bool{
- s.wish_report=None;s.equipped_metrics=None;s.owned_seed=false;s.bootstrapping=false;s.opening=None;s.opening_variants.fill(None);s.opening_variant=0;s.view_pinned=false;s.owned_started=0.0;s.offense=None;s.damage_focuses=0;s.focus=None;s.focus_extra=None;s.focus_third=None;s.focus_count=0;s.focus_task=0;s.owned_count=0;s.count=0;s.results.fill(None);s.cached=None;s.solver=None;s.bonus=None;
+ s.joint=false;s.result_weapons.fill(NO_WEAPON);s.cached_weapon=NO_WEAPON;s.search_weapon=None;s.actual_equipped_weapon=None;s.wish_report=None;s.equipped_metrics=None;s.owned_seed=false;s.bootstrapping=false;s.opening=None;s.opening_variants.fill(None);s.opening_variant=0;s.view_pinned=false;s.owned_started=0.0;s.offense=None;s.damage_focuses=0;s.focus=None;s.focus_extra=None;s.focus_third=None;s.focus_count=0;s.focus_task=0;s.owned_count=0;s.count=0;s.results.fill(None);s.cached=None;s.solver=None;s.bonus=None;
  if !player::refresh(){s.phase=Phase::Unavailable;s.status="Character equipment is unavailable. Open this in town as a hunter.";return false;}
  let p=player::snapshot();#[cfg(target_arch="arm")]let prepared={s.weapon_slots=crate::set_workbench::slots();let prefs=crate::set_saved::preferences();s.priority=Some(crate::set_workbench::profile());s.owned_only=prefs.owned_only;if prefs.village==255&&prefs.hub==255{crate::set_unlock::begin()}else{crate::set_unlock::begin_plan(prefs.village,prefs.hub)}};
  #[cfg(not(target_arch="arm"))]let prepared={s.weapon_slots=p.weapon_slots.unwrap_or(0);crate::set_unlock::begin()};
  if p.hunter.is_none()||p.gender.is_none()||p.weapon_slots.is_none()||!prepared{s.phase=Phase::Unavailable;s.status="This game build cannot verify equipment availability.";return false;}
  #[cfg(target_arch="arm")]{s.equipped_weapon=player::equipped_weapon_node(p).map(|node|(node,p.element.unwrap_or(0),p.status_element.unwrap_or(0),p.weapon_slots.unwrap_or(0)));}
- #[cfg(target_arch="arm")]{capture_offense(s);s.equipped_metrics=s.offense.and_then(|w|crate::set_equipped::current(w,s.weapon_slots));}
+ #[cfg(target_arch="arm")]{
+  s.actual_equipped_weapon=s.equipped_weapon;s.search_weapon=s.equipped_weapon.map(|w|w.0);
+  capture_offense(s);s.equipped_metrics=s.offense.and_then(|w|crate::set_equipped::current(w,s.weapon_slots));
+  let prefs=crate::set_saved::preferences();s.joint=prefs.suggest_weapons;
+  if s.joint{
+   s.joint_target=if prefs.weapon_target==0{p.element.filter(|t|(27..=31).contains(t)).or(p.status_element.filter(|t|matches!(*t,1..=3|92))).unwrap_or(255)}else{prefs.weapon_target};
+   s.weapon_pool.begin(p.weapon_type.unwrap_or(14),s.joint_target,p.hr,prefs.hub);
+   s.joint_count=0;s.joint_scan=0;s.joint_cursor=0;s.joint_first=0;s.joint_ready=false;s.joint_work=0;s.joint_required.fill(None);s.joint_tracks.fill(JointTrack::new());
+  }
+ }
  prepare_charms(s);s.owned_count=p.owned_count;for(i,a)in p.owned[..p.owned_count].iter().enumerate(){s.owned[i]=((a.slot as u32)<<16)|u32::from(a.native);}s.owned[..s.owned_count].sort_unstable();s.phase=Phase::Choose;s.status="Checks every owned charm. Crafting materials do not limit results.";true
 }
 #[cfg(target_arch="arm")]
@@ -38,14 +84,137 @@ fn capture_offense(s:&mut State){
  let weapon=crate::set_offense::Weapon{raw:w.attack,affinity,kind:w.kind,sharp:w.sharp,elements};if crate::set_offense::metrics(weapon,&[0;206]).is_some(){s.offense=Some(weapon);}
 }
 pub fn automatic_damage()->bool{let s=state();s.goal_count==0&&s.offense.is_some()}
-fn damage_metrics(s:&State,all:&skills::Totals)->Option<crate::set_offense::Metrics>{if s.goal_count!=0{return None;}crate::set_offense::metrics(s.offense?,&all.points)}
+fn damage_metrics(s:&State,all:&skills::Totals)->Option<crate::set_offense::Metrics>{if s.goal_count!=0&&!s.joint{return None;}crate::set_offense::metrics(s.offense?,&all.points)}
+// Relative per-weapon elemental gains are not comparable across weapon bases.
+// This ordinal objective uses absolute weak-point indices; status adds no fake DPS.
+fn absolute_damage_score(raw:f32,element:Option<f32>)->u32{let v=raw*element.unwrap_or(1.0)*1000.0;if v.is_finite(){(v.max(0.0)+0.5)as u32}else{0}}
+fn damage_index(s:&State,all:&skills::Totals,m:crate::set_offense::Metrics)->u32{
+ if !s.joint{return m.score;}
+ let element=if (27..=31).contains(&s.joint_target){s.offense.and_then(|mut w|{
+  // Preserve the equal-blade denominator while excluding other elements from
+  // the selected-element objective. Non-element attributes contribute no EFR.
+  for(t,n)in &mut w.elements{if *n>0&&*t!=s.joint_target{*t=1;}}
+  crate::set_offense::metrics(w,&all.points).map(|v|v.weak_element)
+ })}else{None};
+ absolute_damage_score(m.weak_raw,element)
+}
+/// Exact identity of the selected suggestion; no equipment is changed.
+pub fn result_weapon_node()->Option<usize>{let s=state();if s.result<s.count{let node=s.result_weapons[s.result];return (node!=NO_WEAPON).then_some(node as usize);}s.equipped_weapon.map(|w|w.0)}
+pub fn actual_weapon_node()->Option<usize>{state().actual_equipped_weapon.map(|w|w.0)}
+pub fn weapon_search_progress()->Option<(usize,usize)>{
+ #[cfg(target_arch="arm")]{let s=state();if s.joint{return Some((s.joint_first,s.joint_count));}}
+ None
+}
+#[cfg(target_arch="arm")]
+fn apply_weapon(s:&mut State,node:usize)->bool{
+ let Some(c)=crate::set_weapons::context(node)else{return false;};
+ if crate::set_offense::metrics(c.weapon,&[0;206]).is_none(){return false;}
+ s.offense=Some(c.weapon);s.weapon_slots=c.slots;s.equipped_weapon=Some((node,c.element,c.status,c.slots));
+ if let Some(p)=s.priority.as_mut(){p.weapon=c.weapon.kind;p.element=if (27..=31).contains(&s.joint_target)&&s.joint{ s.joint_target }else{c.element};p.status=if matches!(s.joint_target,1..=3|92)&&s.joint{s.joint_target}else{c.status};}
+ true
+}
+#[cfg(target_arch="arm")]
+fn show_result_weapon(s:&mut State){if !s.joint{return;}if s.result<s.count{let node=s.result_weapons[s.result];if node!=NO_WEAPON{apply_weapon(s,node as usize);}}}
+#[cfg(target_arch="arm")]
+fn prepare_joint(s:&mut State){
+ s.status="Checking quest-obtainable weapons of the equipped type...";
+ if !s.weapon_pool.tick(crate::set_unlock::weapon_material,32){return;}
+ if s.weapon_pool.overflowed(){s.phase=Phase::Unavailable;s.status="Weapon candidate capacity exceeded; search was not truncated.";return;}
+ // Context parsing is also sliced: unsupported or unproven candidates never
+ // become advertised craftable suggestions. The matching equipped weapon is
+ // already possessed and may serve as an incumbent independently of routes.
+ for _ in 0..8{
+  let len=s.weapon_pool.nodes().len();
+  let node=if s.joint_scan<len{let node=s.weapon_pool.nodes()[s.joint_scan]as usize;s.joint_scan+=1;Some(node)}else if s.joint_scan==len{s.joint_scan+=1;s.actual_equipped_weapon.map(|w|w.0)}else{None};
+  let Some(node)=node else{s.joint_ready=true;if s.joint_count==0{s.phase=Phase::Complete;s.status="No verified quest-obtainable weapon with known stats matches this target.";}return;};
+  if s.weapon_pool.availability(node)!=Some(true)&&Some(node)!=s.actual_equipped_weapon.map(|w|w.0){continue;}
+  let Some(c)=crate::set_weapons::context(node)else{continue;};
+  if !crate::set_weapons::target_matches(s.joint_target,&c)||crate::set_offense::metrics(c.weapon,&[0;206]).is_none(){continue;}
+  if s.joint_nodes[..s.joint_count].contains(&(node as u16)){continue;}
+  s.joint_nodes[s.joint_count]=node as u16;s.joint_count+=1;
+ }
+}
+#[cfg(target_arch="arm")]
+fn joint_candidate(s:&State,t:JointTrack)->solver::Solution{let mut r=solver::Solution{armor:t.armor.map(u32::from),charm:u32::from(t.charm),jewels:[solver::Placement::default();solver::MAX_JEWELS],jewel_count:0,totals:[0;6]};if s.goal_count>0{if let Some(seed)=s.joint_required[s.weapon_slots as usize]{r.jewels=seed.jewels;r.jewel_count=seed.jewel_count;}}r}
+#[cfg(target_arch="arm")]
+fn next_joint(s:&mut State){s.joint_cursor=(s.joint_cursor+1)%s.joint_count;s.joint_work=0;s.solver=None;s.bonus=None;s.focus=None;s.focus_extra=None;s.focus_third=None;s.focus_task=s.focus_count+2;}
+#[cfg(target_arch="arm")]
+fn joint_slice(s:&mut State){
+ if s.joint_count==0{s.phase=Phase::Complete;s.status="No matching weapon candidates.";return;}
+ let at=s.joint_cursor;let node=s.joint_nodes[at]as usize;s.search_weapon=Some(node);if !apply_weapon(s,node){next_joint(s);return;}
+ // All initial incumbents are visited before deeper work on any one weapon.
+ // There is no base-stat shortlist: every eligible node receives real armor
+ // and charm work on every sweep, with its own progressive cursor.
+ if s.joint_first<s.joint_count{
+  s.focus=None;s.focus_extra=None;s.focus_third=None;s.focus_task=s.focus_count+2;
+  let mut r=joint_candidate(s,s.joint_tracks[at]);if bonus_score(s,&mut r).is_some(){publish_improvement(s,r);s.joint_tracks[at].phase=1;}
+  s.joint_first+=1;next_joint(s);s.status="Trying armor and charms for every matching weapon...";return;
+ }
+ let mut track=s.joint_tracks[at];
+ if track.phase==0{
+  // The hard-goal catalog and query depend on weapon slots, not base
+  // attack/affinity. Solve each of the four slot counts once and share that
+  // valid seed; every weapon still explores its own armor and decorations.
+  if let Some(mut found)=s.joint_required[s.weapon_slots as usize]{if bonus_score(s,&mut found).is_some(){publish_improvement(s,found);track.armor=found.armor.map(|v|v as u16);track.charm=found.charm as u16;track.phase=1;track.index=0;track.group=0;s.joint_tracks[at]=track;next_joint(s);return;}}
+  // Required skills may need a combination that a coordinate walk cannot
+  // cross. A progressively larger exact-solver visit seeds valid builds;
+  // failures remain unfinished work, never evidence of impossibility.
+  if !s.focus_mask.ready{let mut mask=core::mem::replace(&mut s.focus_mask,crate::set_focus::Mask::new());let work=mask.tick(&Catalog(s,false),s.goal_count,true,2048);s.focus_mask=mask;s.visited+=u64::from(work);return;}
+  if s.solver.is_none(){s.focus=None;s.focus_extra=None;s.focus_third=None;s.focus_task=s.focus_count+2;s.solver=Some(solver::Solver::new(focus_query(s)));}
+  let mut engine=s.solver.take().unwrap();let before=engine.work_done;let outcome=engine.tick(&Catalog(s,true),128);s.visited+=engine.work_done-before;s.joint_work+=engine.work_done-before;s.solver=Some(engine);
+  if let solver::Tick::Found(mut found)=outcome{
+   for k in 0..5{found.armor[k]=s.focus_mask.index(k,found.armor[k]);}for p in &mut found.jewels[..found.jewel_count as usize]{p.jewel=s.focus_mask.index(6,p.jewel);}
+   if bonus_score(s,&mut found).is_some(){s.joint_required[s.weapon_slots as usize]=Some(found);publish_improvement(s,found);track.armor=found.armor.map(|v|v as u16);track.charm=found.charm as u16;track.phase=1;track.index=0;track.group=0;s.joint_tracks[at]=track;next_joint(s);return;}
+   if let Some(e)=s.solver.as_mut(){e.next_equipment();}
+  }
+  let limit=131_072u64<<track.passes.min(2);
+  if matches!(outcome,solver::Tick::Complete|solver::Tick::InvalidCatalog|solver::Tick::Cancelled)||s.joint_work>=limit{track.passes=track.passes.saturating_add(1);s.joint_tracks[at]=track;next_joint(s);}return;
+ }
+ if let Some(mut bonus)=s.bonus.take(){
+  let before=bonus.work_done;let(found,done)=bonus.tick(s.jewel_count as u32,|j|data::DECO[(s.jewel_ids[j as usize]&0x7fff)as usize].slots,|r|bonus_score(s,r),32);
+  s.visited+=bonus.work_done-before;s.joint_work+=bonus.work_done-before;publish_improvement(s,found);
+  // Progressive visits prevent a dense jewel catalog from monopolizing the
+  // shared budget. A retained decorated incumbent seeds the next visit.
+  let leader=s.result_weapons[..s.count].contains(&(node as u16));let limit=if leader{8192}else{1024u64<<track.passes.min(2)};
+  if done||s.joint_work>=limit{s.joint_tracks[at].phase=1;next_joint(s);}else{s.bonus=Some(bonus);}return;
+ }
+ if track.phase==2{
+  // Finish the first six-group sweep for every seeded weapon before any
+  // lengthy refinement. Thereafter spend fuller visits on retained leaders;
+  // other weapons still receive progressive armor work and jewel visits.
+  if track.passes==1&&s.joint_tracks[..s.joint_count].iter().any(|t|t.phase==1&&t.passes==0){next_joint(s);return;}
+  let mut seed=joint_candidate(s,track);let mut key=if bonus_score(s,&mut seed).is_some(){Some(rank(s,&seed))}else{None};
+  for i in 0..s.count{if s.result_weapons[i]==node as u16{if let Some(r)=s.results[i]{let k=rank(s,&r);if key.is_none_or(|old|k<old){seed=r;key=Some(k);}}}}
+  if key.is_some(){start_joint_refinement(s,seed);}else{s.joint_tracks[at].phase=1;next_joint(s);}return;
+ }
+ let mut incumbent=joint_candidate(s,track);let mut best=bonus_score(s,&mut incumbent).map(opening_score);
+ // Interleave eight records from each of the six equipment groups before
+ // advancing the catalog offset. A large head catalog must not postpone all
+ // chest/arm/waist/leg/charm work or jewels until the shared timer expires.
+ let group=track.group as usize;let count=if group<5{usize::from(s.armor_count[group])}else{player::snapshot().charm_count+1};
+ for off in 0..8.min(count){
+  let index=(usize::from(track.index)+off)%count;let mut r=incumbent;if group<5{r.armor[group]=index as u32;}else{r.charm=index as u32;}s.visited+=1;
+  if let Some(score)=bonus_score(s,&mut r).map(opening_score){if best.is_none_or(|old|score<old){best=Some(score);incumbent=r;track.armor=r.armor.map(|v|v as u16);track.charm=r.charm as u16;}}
+ }
+ track.group+=1;
+ if best.is_some(){publish_improvement(s,incumbent);}
+ if track.group==6{
+  track.group=0;let largest=s.armor_count.iter().map(|&v|usize::from(v)).max().unwrap_or(1).max(player::snapshot().charm_count+1);track.index=((usize::from(track.index)+8)%largest)as u16;track.passes=track.passes.saturating_add(1);track.phase=2;
+ }
+ s.joint_tracks[at]=track;next_joint(s);
+}
+#[cfg(target_arch="arm")]
+fn start_joint_refinement(s:&mut State,mut seed:solver::Solution){
+ if let Some(score)=bonus_score(s,&mut seed){let(capacity,_)=slots_for(s,&seed);s.bonus=solver::DecorationRefiner::new(seed,capacity,|j|data::DECO[(s.jewel_ids[j as usize]&0x7fff)as usize].slots,score);s.joint_work=0;}
+ if s.bonus.is_none(){next_joint(s);}
+}
 fn damage_leaf(w:crate::set_offense::Weapon,tree:u8)->bool{match tree{18|35|70|71|75=>true,27..=31=>w.elements.iter().any(|&(t,v)|t==tree&&v>0),32|74=>w.elements.iter().any(|&(t,v)|(27..=31).contains(&t)&&v>0),39|76=>crate::set_offense::preference(w,tree,10)>0,_=>false}}
 fn damage_relevant(w:crate::set_offense::Weapon,tree:u8)->bool{damage_leaf(w,tree)||data::OFFENSE_COMPONENTS.iter().any(|&(source,leaf,_)|source==tree&&damage_leaf(w,leaf))}
-fn damage_preference(s:&State,id:usize)->u32{if s.goal_count!=0{return 0;}let Some(w)=s.offense else{return 0;};let a=&data::ACTIVATIONS[id];crate::set_offense::preference(w,a.tree,i16::from(a.points))}
+fn damage_preference(s:&State,id:usize)->u32{if s.goal_count!=0{return 0;}let Some(w)=s.offense else{return 0;};let a=&data::ACTIVATIONS[id];let mut points=[0;206];points[a.tree as usize]=i16::from(a.points);recommendation_gain(s,w,&points)}
 fn priority_key(s:&State,all:&skills::Totals,negative:u32,active:u32,tiers:u32)->[u32;6]{
  let old=s.priority.map_or_else(||{let k=skills::skill_rank(active,negative,tiers);[k[0],k[1],k[2],0,0,0]},|p|p.rank(all,data::ACTIVATIONS.iter().filter(|a|applicable(a.tree)).map(|a|(a.tree,a.points))));
- let Some(m)=damage_metrics(s,all)else{return old;};
- [u32::MAX-m.score,negative,u32::MAX-(m.raw.max(0.0)*1000.0)as u32,old[2],old[3],u32::MAX-active]
+ let Some(m)=damage_metrics(s,all)else{return old;};let damage=damage_index(s,all,m);
+ s.priority.map_or([u32::MAX-damage,negative,u32::MAX-(m.raw.max(0.0)*1000.0)as u32,old[2],old[3],u32::MAX-active],|p|p.recommendation_rank(all,data::ACTIVATIONS.iter().filter(|a|applicable(a.tree)).map(|a|(a.tree,a.points)),damage))
 }
 // Focused passes use the full-skill Pareto frontier. The exhaustive fallback
 // still visits every owned charm, including unusual wrapped/negative skill cases.
@@ -97,7 +266,7 @@ impl solver::Catalog for Catalog<'_>{
  fn jewel_count(&self)->u32{if self.1{self.0.focus_mask.count(6)}else{self.0.jewel_count as u32}}
  fn jewel(&self,index:u32)->solver::Jewel{let a=&data::DECO[(self.0.jewel_ids[self.index(6,index)as usize]&0x7fff)as usize];let mut g=solver::Gear::default();for &(tree,value)in &data::POINTS[a.skill as usize..a.skill as usize+a.skill_count as usize]{put(&mut g,tree,value,self.0);}solver::Jewel{points:g.points,present:g.present,slots:a.slots,extra:g.extra}}
 }
-fn defense_priority(p:[u32;6],defense:u32)->[u32;6]{[p[0],p[1],p[2],65535-defense,p[3],p[4]]}
+fn defense_priority(p:[u32;6],defense:u32)->[u32;7]{[p[0],p[1],p[2],p[3],p[4],p[5],65535-defense]}
 fn owned_seed_pool(automatic:bool,owned_only:bool,all:[u16;5],owned:[u16;5],selected:&mut[u16;5])->bool{
  let warm=automatic&&!owned_only&&!owned.contains(&0)&&all!=owned;*selected=if warm{owned}else{all};warm
 }
@@ -107,7 +276,7 @@ fn prepare_owned_seed(s:&mut State){
   let is_owned=|id:u16|{let a=&armor::ARMOR[(id&0x7fff)as usize];owned.binary_search(&((u32::from(a.slot)<<16)|u32::from(a.native))).is_ok()};
   ids.sort_unstable_by_key(|&id|(!is_owned(id),core::cmp::Reverse(armor::ARMOR[(id&0x7fff)as usize].defense),id));counts[slot]=ids.iter().take_while(|&&id|is_owned(id)).count()as u16;
  }
- s.available_count=s.armor_count;s.owned_seed=owned_seed_pool(s.goal_count==0&&s.offense.is_some(),s.owned_only,s.available_count,counts,&mut s.armor_count);
+ s.available_count=s.armor_count;s.owned_seed=owned_seed_pool(!s.joint&&s.goal_count==0&&s.offense.is_some(),s.owned_only,s.available_count,counts,&mut s.armor_count);
 }
 fn expand_owned_seed(s:&mut State){s.owned_seed=false;s.armor_count=s.available_count;s.bonus=None;s.solver=None;prepare_focus(s);start_focus(s,0);s.status="Searching all available armor; keeping the best owned builds...";}
 // A complete incumbent exists before expensive target planning. It is an
@@ -120,7 +289,7 @@ fn initial_suggestion(s:&mut State){
 }
 // A bounded coordinate pass finds useful armor/charm combinations before
 // enumerating theoretical multi-skill targets. Partial offensive points guide
-// this pass; final results still rank strictly by damage, then defense.
+// this pass; final results use recommendations, honest damage, then defense.
 fn opening_score(p:[u32;13])->[u32;13]{[p[0],p[1],p[2],p[6],p[3],p[4],p[5],p[7],p[8],p[9],p[10],p[11],p[12]]}
 // A weaker undecorated skill profile can overtake the current leader after
 // jewel placement. Freeze a few distinct candidates before result sorting can
@@ -146,8 +315,8 @@ fn opening_slice(s:&mut State){
  }
  publish_improvement(s,work.candidate);s.opening=Some(work);
 }
-fn publish_improvement(s:&mut State,mut r:solver::Solution){trim_jewels(s,&mut r);let score=rank(s,&r);retain(s,r,score);}
-pub fn stage()->&'static str{let s=state();if s.phase==Phase::Preparing{"Checking equipment availability"}else if s.opening.is_some(){"Choosing initial armor and charm"}else if s.bootstrapping{"Improving jewels for the initial build"}else if s.focus_scan<data::ACTIVATIONS.len(){"Checking useful skill targets"}else if s.seed_stage<3{"Planning damage combinations"}else if s.bonus.is_some(){"Improving jewel placements"}else{"Searching armor and charms"}}
+fn publish_improvement(s:&mut State,mut r:solver::Solution){if s.joint&&bonus_score(s,&mut r).is_none(){return;}trim_jewels(s,&mut r);if s.joint&&s.goal_count>0&&bonus_score(s,&mut r).is_none(){return;}let score=rank(s,&r);retain(s,r,score);}
+pub fn stage()->&'static str{let s=state();if s.joint&&s.phase==Phase::Searching{return "Comparing weapons, armor and charms";}if s.phase==Phase::Preparing{"Checking equipment availability"}else if s.opening.is_some(){"Choosing initial armor and charm"}else if s.bootstrapping{"Improving jewels for the initial build"}else if s.focus_scan<data::ACTIVATIONS.len(){"Checking useful skill targets"}else if s.seed_stage<3{"Planning damage combinations"}else if s.bonus.is_some(){"Improving jewel placements"}else{"Searching armor and charms"}}
 // Seed targets are discovered from the captured catalog, never hardcoded.
 fn prepare_focus(s:&mut State){s.seed_stage=0;s.seed_i=0;s.seed_j=1;s.seed_k=2;s.seed_count=0;s.focus_third=None;s.focus_extra=None;s.focus=None;s.focus_count=0;s.focus_scan=0;}
 // Inspect one bonus tree per slice while planning seeds.
@@ -166,25 +335,25 @@ fn scan_focus(s:&mut State){
  }
  if let Some(w)=s.offense.filter(|_|s.goal_count==0){
   s.seed_singles=s.focus_count;s.seed_count=0;s.seed_stage=1;s.seed_i=0;s.seed_j=1;s.seed_k=2;
-  for n in 0..s.focus_count{let id=s.focus_targets[n].0 as usize;let a=&data::ACTIVATIONS[id];let relevant=damage_relevant(w,a.tree);let gain=target_gain(w,s.focus_targets[n]);store_gain(&mut s.focus_targets[n],gain);if relevant&&s.seed_count<s.seed_ids.len(){s.seed_ids[s.seed_count]=n as u16;s.seed_count+=1;}}
+  for n in 0..s.focus_count{let id=s.focus_targets[n].0 as usize;let a=&data::ACTIVATIONS[id];let relevant=damage_relevant(w,a.tree)||damage_preference(s,id)>0;let gain=target_gain(s,s.focus_targets[n]);store_gain(&mut s.focus_targets[n],gain);if relevant&&s.seed_count<s.seed_ids.len(){s.seed_ids[s.seed_count]=n as u16;s.seed_count+=1;}}
  }else{finish_seeds(s);}
 }
 fn stored_gain(t:(u16,u16,u16,u16,u16))->u32{u32::from(t.3)|(u32::from(t.4)<<16)}
 fn store_gain(t:&mut(u16,u16,u16,u16,u16),gain:u32){t.3=gain as u16;t.4=(gain>>16)as u16;}
 fn keep_damage_seed(s:&mut State,mut target:(u16,u16,u16,u16,u16),gain:u32,limit:usize){store_gain(&mut target,gain);if s.focus_count<s.seed_singles+limit{s.focus_targets[s.focus_count]=target;s.focus_count+=1;}else if let Some((at,&worst))=s.focus_targets[s.seed_singles..s.focus_count].iter().enumerate().min_by_key(|(_,t)|stored_gain(**t)){if gain>stored_gain(worst){s.focus_targets[s.seed_singles+at]=target;}}}
 // Advance a bounded number of pair/triple proposals between deadline checks.
-fn seed_slice(s:&mut State){let Some(w)=s.offense else{s.seed_stage=3;return;};let n=s.seed_count;
+fn seed_slice(s:&mut State){if s.offense.is_none(){s.seed_stage=3;return;}let n=s.seed_count;
  for _ in 0..8{
   if s.seed_stage==1{
    // The short owned-gear pass tries pairs promptly; the full pass also plans triples.
    if s.seed_i>=n.saturating_sub(1){if s.owned_seed{finish_seeds(s);return;}s.seed_stage=2;s.seed_i=0;s.seed_j=1;s.seed_k=2;continue;}
    if s.seed_j>=n{s.seed_i+=1;s.seed_j=s.seed_i+1;continue;}
-   let x=s.seed_ids[s.seed_i]as usize;let y=s.seed_ids[s.seed_j]as usize;s.seed_j+=1;let a=s.focus_targets[x].0;let b=s.focus_targets[y].0;if data::ACTIVATIONS[a as usize].tree==data::ACTIVATIONS[b as usize].tree{continue;}let target=(a,b,u16::MAX,0,0);let gain=target_gain(w,target);if gain>stored_gain(s.focus_targets[x]).max(stored_gain(s.focus_targets[y])){keep_damage_seed(s,target,gain,32);}
+   let x=s.seed_ids[s.seed_i]as usize;let y=s.seed_ids[s.seed_j]as usize;s.seed_j+=1;let a=s.focus_targets[x].0;let b=s.focus_targets[y].0;if data::ACTIVATIONS[a as usize].tree==data::ACTIVATIONS[b as usize].tree{continue;}let target=(a,b,u16::MAX,0,0);let gain=target_gain(s,target);if gain>stored_gain(s.focus_targets[x]).max(stored_gain(s.focus_targets[y])){keep_damage_seed(s,target,gain,32);}
   }else if s.seed_stage==2{
    if s.seed_i>=n.saturating_sub(2){finish_seeds(s);return;}
    if s.seed_j>=n.saturating_sub(1){s.seed_i+=1;s.seed_j=s.seed_i+1;s.seed_k=s.seed_j+1;continue;}
    if s.seed_k>=n{s.seed_j+=1;s.seed_k=s.seed_j+1;continue;}
-   let a=s.focus_targets[s.seed_ids[s.seed_i]as usize].0;let b=s.focus_targets[s.seed_ids[s.seed_j]as usize].0;let c=s.focus_targets[s.seed_ids[s.seed_k]as usize].0;s.seed_k+=1;let ta=data::ACTIVATIONS[a as usize].tree;let tb=data::ACTIVATIONS[b as usize].tree;let tc=data::ACTIVATIONS[c as usize].tree;if ta==tb||ta==tc||tb==tc{continue;}let target=(a,b,c,0,0);let gain=target_gain(w,target);let pair=target_gain(w,(a,b,u16::MAX,0,0)).max(target_gain(w,(a,c,u16::MAX,0,0))).max(target_gain(w,(b,c,u16::MAX,0,0)));if gain>pair{keep_damage_seed(s,target,gain,48);}
+   let a=s.focus_targets[s.seed_ids[s.seed_i]as usize].0;let b=s.focus_targets[s.seed_ids[s.seed_j]as usize].0;let c=s.focus_targets[s.seed_ids[s.seed_k]as usize].0;s.seed_k+=1;let ta=data::ACTIVATIONS[a as usize].tree;let tb=data::ACTIVATIONS[b as usize].tree;let tc=data::ACTIVATIONS[c as usize].tree;if ta==tb||ta==tc||tb==tc{continue;}let target=(a,b,c,0,0);let gain=target_gain(s,target);let pair=target_gain(s,(a,b,u16::MAX,0,0)).max(target_gain(s,(a,c,u16::MAX,0,0))).max(target_gain(s,(b,c,u16::MAX,0,0)));if gain>pair{keep_damage_seed(s,target,gain,48);}
   }else{return;}
  }
 }
@@ -193,7 +362,14 @@ fn finish_seeds(s:&mut State){let automatic=s.offense.is_some()&&s.goal_count==0
  s.damage_focuses=if automatic{s.focus_targets[..s.focus_count].iter().take_while(|&&t|stored_gain(t)>0).count()}else{0};s.seed_stage=3;if automatic&&s.focus_count>0{start_focus(s,1);}
 }
 
-fn target_gain(w:crate::set_offense::Weapon,t:(u16,u16,u16,u16,u16))->u32{let mut p=[0;206];for id in [t.0,t.1,t.2]{if id==u16::MAX{continue;}let a=&data::ACTIVATIONS[id as usize];p[a.tree as usize]=i16::from(a.points);}let baseline=crate::set_offense::metrics(w,&[0;206]).map_or(0,|m|m.score);crate::set_offense::metrics(w,&p).map_or(0,|m|m.score.saturating_sub(baseline))}
+// Ordinal search guidance is separate from the displayed damage index.
+fn recommendation_gain(s:&State,w:crate::set_offense::Weapon,p:&[i16;206])->u32{
+ let baseline=crate::set_offense::metrics(w,&[0;206]).map_or(0,|m|m.score);
+ let damage=crate::set_offense::metrics(w,p).map_or(0,|m|m.score.saturating_sub(baseline));
+ let primary=s.priority.map_or(0,|profile|profile.primary_score(&skills::Totals{points:*p,present:[false;206]},data::ACTIVATIONS.iter().filter(|a|applicable(a.tree)).map(|a|(a.tree,a.points))));
+ primary.saturating_mul(1_000_000).saturating_add(damage.min(999_999))
+}
+fn target_gain(s:&State,t:(u16,u16,u16,u16,u16))->u32{let Some(w)=s.offense else{return 0;};let mut p=[0;206];for id in [t.0,t.1,t.2]{if id==u16::MAX{continue;}let a=&data::ACTIVATIONS[id as usize];p[a.tree as usize]=i16::from(a.points);}recommendation_gain(s,w,&p)}
 pub fn weapon_slots()->u8{state().weapon_slots}
 fn focus_query(s:&State)->solver::Query{let mut q=solver::Query::default();q.goal_count=(s.goal_count+usize::from(s.focus.is_some())+usize::from(s.focus_extra.is_some())+usize::from(s.focus_third.is_some()))as u8;q.weapon_slots=s.weapon_slots;q.native_wrapping=true;
  for i in 0..q.goal_count as usize{let id=if i<s.goal_count{s.goals[i]}else if i==s.goal_count{s.focus.unwrap()}else if i==s.goal_count+1{s.focus_extra.unwrap()}else{s.focus_third.unwrap()};let a=&data::ACTIVATIONS[id];q.goals[i]=solver::Goal{threshold:i16::from(a.points),at_least:a.points>0};if(144..=179).contains(&a.tree){q.boost_nonzero|=1<<i;}}q
@@ -236,11 +412,18 @@ fn progress(s:&State)->(Phase,usize,u64,usize,usize,bool,u8,bool,bool,usize,(u8,
 pub fn tick_at(now:f64){tick_with_clock(now,scheduling_ticks);}
 pub(crate) fn tick_with_clock(now:f64,clock:impl FnMut()->u64){
  let s=mutable();if !s.show_results{return;}
+ #[cfg(target_arch="arm")]if s.joint{if let Some(node)=s.search_weapon{apply_weapon(s,node);}if search_active(s)&&stop_search(s,now){return;}}
  if !crate::set_unlock::ready(){s.solver=None;s.count=0;s.results.fill(None);s.phase=Phase::Unavailable;s.status="Character or scene changed. Return to skill selection and search again.";return;}
- run_slices(s,clock,search_active,|s|{let before=progress(s);tick_slice(s,now);progress(s)!=before});
+ run_slices(s,clock,search_active,|s|{
+  #[cfg(target_arch="arm")]if s.joint&&s.phase==Phase::Searching{joint_slice(s);return true;}
+  let before=progress(s);tick_slice(s,now);progress(s)!=before
+ });
+ #[cfg(target_arch="arm")]if s.joint{show_result_weapon(s);}
 }
 fn tick_slice(s:&mut State,now:f64){
- if s.phase==Phase::Preparing{if !crate::set_unlock::tick(){return;}let end=(s.progress+32).min(armor::ARMOR.len()+data::DECO.len());let p=player::snapshot();
+ if s.phase==Phase::Preparing{if !crate::set_unlock::tick(){return;}
+  #[cfg(target_arch="arm")]if s.joint&&!s.joint_ready{prepare_joint(s);return;}
+  let end=(s.progress+32).min(armor::ARMOR.len()+data::DECO.len());let p=player::snapshot();
   while s.progress<end{let i=s.progress;s.progress+=1;
    if i<armor::ARMOR.len(){let a=&armor::ARMOR[i];if s.owned_only&&!owns_in(s,i){continue;}if a.native==65535||a.hunter!=2&&Some(a.hunter)!=p.hunter||a.gender!=2&&Some(a.gender)!=p.gender{continue;}
     let available=if owns_in(s,i){Some(true)}else{crate::set_unlock::armor(a)};
@@ -248,7 +431,8 @@ fn tick_slice(s:&mut State,now:f64){
    }else{let id=i-armor::ARMOR.len();let available=crate::set_unlock::decoration(data::DECO[id].native);match available{Some(true)|None=>{if s.jewel_count==256{s.phase=Phase::Unavailable;s.status="Decoration capacity exceeded.";return;}s.jewel_ids[s.jewel_count]=id as u16|if available.is_none(){0x8000}else{0};s.jewel_count+=1;},Some(false)=>{}}}
   }
   if s.progress==armor::ARMOR.len()+data::DECO.len(){if s.armor_count.contains(&0){s.phase=Phase::Complete;s.status="No available armor for at least one equipment slot.";return;}
-   prepare_owned_seed(s);prepare_focus(s);start_focus(s,0);s.phase=Phase::Searching;s.status="Searching focused skill combinations...";initial_suggestion(s);
+   prepare_owned_seed(s);prepare_focus(s);start_focus(s,0);s.phase=Phase::Searching;s.status="Searching focused skill combinations...";
+   if !s.joint{initial_suggestion(s);}
   }return;
  }
  if s.phase!=Phase::Searching{return;}
@@ -296,13 +480,18 @@ fn tick_slice(s:&mut State,now:f64){
 }
 pub fn armor_id(slot:usize)->Option<usize>{let s=state();if !s.show_results{return None;}let r=s.results.get(s.result).filter(|_|s.result<s.count)?.as_ref()?;Some((s.armor_ids[slot][r.armor[slot]as usize]&0x7fff)as usize)}
 pub fn jewel_id(index:usize)->usize{(state().jewel_ids[index]&0x7fff)as usize}
-pub fn pending_wishes()->usize{(0..5).filter_map(armor_id).filter(|&id|!owns(id)&&!crate::wishlist::contains(crate::wishlist::ARMOR_BASE+id,0)).count()}
+pub fn pending_wishes()->usize{let armor=(0..5).filter_map(armor_id).filter(|&id|!owns(id)&&!crate::wishlist::contains(crate::wishlist::ARMOR_BASE+id,0)).count();
+ #[cfg(target_arch="arm")]return armor+usize::from(result_weapon_node().is_some_and(|n|Some(n)!=actual_weapon_node()&&!crate::wishlist::contains(n,0)));
+ #[cfg(not(target_arch="arm"))]armor
+}
 pub fn add_missing(){browse();let(mut added,mut listed,mut owned)=(0,0,0);let mut failed=false;
  for slot in 0..5{if let Some(id)=armor_id(slot){let node=crate::wishlist::ARMOR_BASE+id;
   if owns(id){owned+=1;}else if crate::wishlist::contains(node,0){listed+=1;}else{crate::wishlist::toggle(node,0);if crate::wishlist::failed(){failed=true;break;}added+=1;}
- }}mutable().wish_report=Some((added,listed,owned,failed));
+ }}
+ #[cfg(target_arch="arm")]if !failed{if let Some(node)=result_weapon_node().filter(|n|Some(*n)!=actual_weapon_node()){if crate::wishlist::contains(node,0){listed+=1;}else{crate::wishlist::toggle(node,0);if crate::wishlist::failed(){failed=true;}else{added+=1;}}}}
+ mutable().wish_report=Some((added,listed,owned,failed));
 }
-pub const SKILL_PAGE:usize=7;pub const POINTS_PAGE:usize=8;pub const EFFECT_PAGE:usize=16;
+pub const SKILL_PAGE:usize=24;pub const POINTS_PAGE:usize=8;pub const EFFECT_PAGE:usize=16;
 pub fn show_effect(id:usize){if id>=data::ACTIVATIONS.len(){return;}browse();let s=mutable();s.effect=Some(id);s.effect_line=0;s.effect_lines=0;}
 pub fn effect_lines(count:usize){let s=mutable();s.effect_lines=count;s.effect_line=s.effect_line.min(count.saturating_sub(EFFECT_PAGE));}
 fn scroll_effect(down:bool,amount:usize){let s=mutable();s.effect_line=if down{s.effect_line.saturating_add(amount).min(s.effect_lines.saturating_sub(EFFECT_PAGE))}else{s.effect_line.saturating_sub(amount)};}
@@ -322,11 +511,13 @@ if p&((1<<12)|(1<<13)|(1<<14)|(1<<15)|1|(1<<5))!=0&&state().show_results{browse(
  if p&(1<<4)!=0{show_skills();return;}
  if p&1!=0{if state().piece==6{show_skills();}else if state().piece==5{#[cfg(target_arch="arm")]show_skills();#[cfg(not(target_arch="arm"))]show_jewels();}else if let Some(id)=armor_id(state().piece){crate::enter(u,crate::catalog::ENTRIES.len()+id);}}
  if p&(1<<5)!=0{add_missing();}if p&(1<<2)!=0{run_toggle();}
- }else{if p&(1<<4)!=0&&u.count>0{show_effect(u.results[u.selected]as usize);return;}if p&(1<<15)!=0&&u.count>0{u.selected=(u.selected+1).min(u.count-1);}if p&(1<<13)!=0{u.selected=u.selected.saturating_sub(1);}if p&1!=0&&u.count>0{toggle(u.results[u.selected]as usize);}if p&(1<<2)!=0{start();}}
+ }else{if p&(1<<14)!=0{u.selected=(u.selected+12).min(u.count.saturating_sub(1));}if p&(1<<12)!=0{u.selected=u.selected.saturating_sub(12);}if p&(1<<4)!=0&&u.count>0{show_effect(u.results[u.selected]as usize);return;}if p&(1<<15)!=0&&u.count>0{u.selected=(u.selected+1).min(u.count-1);}if p&(1<<13)!=0{u.selected=u.selected.saturating_sub(1);}if p&1!=0&&u.count>0{toggle(u.results[u.selected]as usize);}if p&(1<<2)!=0{start();}}
 }
 
 pub fn browse_build(next:bool){let s=state();if s.count==0{return;}select_result(if next{s.result.saturating_add(1)}else{s.result.saturating_sub(1)});}
-pub fn select_result(index:usize){browse();let s=mutable();s.result=index.min(s.count.saturating_sub(1));}
+pub fn select_result(index:usize){browse();let s=mutable();s.result=index.min(s.count.saturating_sub(1));
+ #[cfg(target_arch="arm")]show_result_weapon(s);
+}
 pub fn page(u:&mut Ui,down:bool){if state().effect.is_some(){scroll_effect(down,EFFECT_PAGE);}else if state().skills{let s=mutable();s.skill_row=if down{(s.skill_row+POINTS_PAGE).min(s.skill_count.saturating_sub(1))}else{s.skill_row.saturating_sub(POINTS_PAGE)};}else if state().jewels{let s=mutable();let count=s.results[s.result].as_ref().map_or(0,|r|r.jewel_count as usize);s.jewel_row=if down{(s.jewel_row+11).min(count.saturating_sub(1))}else{s.jewel_row.saturating_sub(11)};}else if state().show_results{let s=state();select_result(if down{s.result.saturating_add(1)}else{s.result.saturating_sub(1)});}else{u.selected=if down{u.selected.saturating_add(SKILL_PAGE).min(u.count.saturating_sub(1))}else{u.selected.saturating_sub(SKILL_PAGE)};}}
 
 /// High bits label incomplete source coverage without discarding candidates.
@@ -343,13 +534,15 @@ fn evaluate(s:&State,r:&solver::Solution)->skills::Totals{
  e.set_torso_count(torso);e.finish()
 }
 fn slots_for(s:&State,r:&solver::Solution)->([u8;7],[u8;7]){let mut capacity=[0;7];let mut used=[0;7];for slot in 0..5{capacity[slot]=armor::ARMOR[id(s,r,slot)].slots;}if r.charm>0{capacity[5]=player::snapshot().charms[r.charm as usize-1].slots;}capacity[6]=s.weapon_slots;for p in &r.jewels[..r.jewel_count as usize]{used[p.gear as usize]+=data::DECO[(s.jewel_ids[p.jewel as usize]&0x7fff)as usize].slots;}(capacity,used)}
-pub fn slots()->([u8;7],[u8;7]){let s=state();s.results.get(s.result).filter(|_|s.result<s.count).and_then(|r|r.as_ref()).map(|r|slots_for(s,r)).unwrap_or(([0;7],[0;7]))}
+pub fn slots()->([u8;7],[u8;7]){let s=mutable();
+ #[cfg(target_arch="arm")]show_result_weapon(s);
+s.results.get(s.result).filter(|_|s.result<s.count).and_then(|r|r.as_ref()).map(|r|slots_for(s,r)).unwrap_or(([0;7],[0;7]))}
 fn rank(s:&State,r:&solver::Solution)->[u32;12]{rank_with_totals(s,r,&evaluate(s,r))}
 // Preview may supply weapon priorities; absent a profile, preserve released ranking. Unknown source coverage
 // must not veto every jewel; those builds keep the explicit unverified label.
 fn rank_with_totals(s:&State,r:&solver::Solution,all:&skills::Totals)->[u32;12]{let mut unknown=0;let mut missing=0;let mut defense=0;for slot in 0..5{unknown+=u32::from(s.armor_ids[slot][r.armor[slot]as usize]&0x8000!=0);missing+=u32::from(!owns_in(s,id(s,r,slot)));defense+=u32::from(armor::ARMOR[id(s,r,slot)].defense);}for p in &r.jewels[..r.jewel_count as usize]{unknown+=u32::from(s.jewel_ids[p.jewel as usize]&0x8000!=0);}
- let (negative,active,tiers,_,_,excess)=quality(all);let priority=priority_key(s,all,negative,active,tiers);let priority=if damage_metrics(s,all).is_some(){defense_priority(priority,defense)}else{priority};
- let(c,u)=slots_for(s,r);let total=c.iter().map(|&v|u32::from(v)).sum::<u32>();let used=u.iter().map(|&v|u32::from(v)).sum::<u32>();[priority[0],priority[1],priority[2],priority[3],priority[4],priority[5],unknown,excess,used,21-(total-used),missing,65535-defense]
+ let (negative,active,tiers,_,_,excess)=quality(all);let priority=priority_key(s,all,negative,active,tiers);let priority=defense_priority(priority,defense);
+ let(c,u)=slots_for(s,r);let total=c.iter().map(|&v|u32::from(v)).sum::<u32>();let used=u.iter().map(|&v|u32::from(v)).sum::<u32>();[priority[0],priority[1],priority[2],priority[3],priority[4],priority[5],priority[6],unknown,excess,used,21-(total-used),missing]
 }
 /// Count only the strongest activation per tree; intermediate points guide the
 /// bounded spare-slot search but never outrank an actual active skill.
@@ -366,12 +559,13 @@ fn quality(all:&skills::Totals)->(u32,u32,u32,u32,u32,u32){
  (negatives.iter().filter(|&&v|v).count()as u32,active,tiers,near,sum,excess)
 }
 fn bonus_score(s:&State,r:&mut solver::Solution)->Option<[u32;13]>{
+ if s.joint{let(capacity,used)=slots_for(s,r);if(0..7).any(|i|used[i]>capacity[i]){return None;}}
  let all=evaluate(s,r);if s.goal_count==0&&s.offense.is_some()&&damage_metrics(s,&all).is_none(){return None;}
  for id in s.focus.into_iter().chain(s.focus_extra).chain(s.focus_third){let a=&data::ACTIVATIONS[id];if all.points[a.tree as usize]<i16::from(a.points){return None;}}
  for i in 0..s.goal_count{let a=&data::ACTIVATIONS[s.goals[i]];let p=all.points[a.tree as usize];if a.points>0&&p<i16::from(a.points)||a.points<0&&p>i16::from(a.points){return None;}r.totals[i]=i32::from(p);}
  let (_,_,_,near,sum,excess)=quality(&all);let ranked=rank_with_totals(s,r,&all);let priority=[ranked[0],ranked[1],ranked[2],ranked[3],ranked[4],ranked[5]];
- let (near,sum)=if let Some(w)=s.offense.filter(|_|s.goal_count==0){(crate::set_offense::progress(w,&all.points),0)}else{s.priority.map_or((near,sum),|p|(p.progress(&all,data::ACTIVATIONS.iter().filter(|a|applicable(a.tree)).map(|a|(a.tree,a.points))),0))};
- Some([priority[0],priority[1],priority[2],priority[3],priority[4],priority[5],u32::MAX-near,u32::MAX-sum,ranked[6],excess,ranked[8],ranked[9],ranked[11]])
+ let (near,sum)=s.priority.map_or_else(||s.offense.filter(|_|s.goal_count==0).map_or((near,sum),|w|(crate::set_offense::progress(w,&all.points),0)),|p|(p.progress(&all,data::ACTIVATIONS.iter().filter(|a|applicable(a.tree)).map(|a|(a.tree,a.points))),s.offense.filter(|_|s.goal_count==0).map_or(0,|w|crate::set_offense::progress(w,&all.points))));
+ Some([priority[0],priority[1],priority[2],priority[3],priority[4],priority[5],u32::MAX-near,u32::MAX-sum,ranked[6],ranked[7],excess,ranked[9],ranked[10]])
 }
 
 // Partial progress is useful inside refinement, but never consumes slots in
@@ -381,7 +575,8 @@ fn trim_jewels(s:&State,r:&mut solver::Solution){
  while at<r.jewel_count as usize{
   let mut candidate=*r;let n=candidate.jewel_count as usize;
   candidate.jewels.copy_within(at+1..n,at);candidate.jewel_count-=1;
-  if signature(&evaluate(s,&candidate))==target{*r=candidate;}else{at+=1;}
+  let totals=evaluate(s,&candidate);let goals_ok=!s.joint||s.goals[..s.goal_count].iter().all(|&id|{let a=&data::ACTIVATIONS[id];let p=totals.points[a.tree as usize];if a.points>0{p>=i16::from(a.points)}else{p<=i16::from(a.points)}});
+  if goals_ok&&signature(&totals)==target{*r=candidate;}else{at+=1;}
  }
  let all=evaluate(s,r);for i in 0..s.goal_count{r.totals[i]=i32::from(all.points[data::ACTIVATIONS[s.goals[i]].tree as usize]);}
 }
@@ -389,21 +584,29 @@ fn trim_jewels(s:&State,r:&mut solver::Solution){
 fn signature(all:&skills::Totals)->[i8;206]{skills::skill_signature(&all.points,data::ACTIVATIONS.iter().filter(|a|applicable(a.tree)).map(|a|(a.tree,a.points)))}
 pub fn applicable(tree:u8)->bool{player::snapshot().hunter!=Some(0)||!(45..=69).contains(&tree)}
 fn stop_search(s:&mut State,now:f64)->bool{
- let Some(mut reason)=s.search.poll(now)else{return false;};if s.search.elapsed>=skills::SEARCH_SECONDS{reason=skills::SearchStop::Time;}if reason==skills::SearchStop::Variations&&s.owned_seed{return false;}if reason==skills::SearchStop::Variations&&s.goal_count==0&&s.offense.is_some()&&s.focus_task<=s.damage_focuses{if s.search.elapsed<skills::SEARCH_SECONDS{return false;}reason=skills::SearchStop::Time;}s.phase=Phase::Paused;
- s.status=match reason{skills::SearchStop::Variations=>if s.goal_count==0&&s.offense.is_some(){"Found 5 different damage profiles. Y continues."}else{"Found 5 different active-skill combinations. Y continues."},skills::SearchStop::Time=>if s.count==0{"60-second search finished without a build. Y continues from this point."}else{"60-second search finished. Best variations so far; Y continues."}};true
+ let Some(mut reason)=s.search.poll(now)else{return false;};if s.search.elapsed>=skills::SEARCH_SECONDS{reason=skills::SearchStop::Time;}if reason==skills::SearchStop::Variations&&(s.owned_seed||s.joint){return false;}if reason==skills::SearchStop::Variations&&s.goal_count==0&&s.offense.is_some()&&s.focus_task<=s.damage_focuses{if s.search.elapsed<skills::SEARCH_SECONDS{return false;}reason=skills::SearchStop::Time;}s.phase=Phase::Paused;
+ s.status=if s.joint{if s.count==0{"60-second joint search finished without a matching build. Y continues."}else{"60-second joint search finished. Best suggestions found; Y continues."}}else{match reason{skills::SearchStop::Variations=>if s.goal_count==0&&s.offense.is_some(){"Found 5 different damage profiles. Y continues."}else{"Found 5 different active-skill combinations. Y continues."},skills::SearchStop::Time=>if s.count==0{"60-second search finished without a build. Y continues from this point."}else{"60-second search finished. Best variations so far; Y continues."}}};true
 }
 fn retain(s:&mut State,r:solver::Solution,score:[u32;12]){
- let key=signature(&evaluate(s,&r));let viewed=if s.view_pinned{s.results.get(s.result).copied().flatten()}else{None};
- // Keep the strongest representative of each active-skill combination.
- let previous=s.results[..s.count].iter().position(|old|old.as_ref().is_some_and(|old|signature(&evaluate(s,old))==key));
- if let Some(i)=previous{if s.ranks[i]<=score{return;}for j in i..s.count-1{s.results[j]=s.results[j+1];s.ranks[j]=s.ranks[j+1];}s.count-=1;}
- let at=(0..s.count).find(|&i|score<s.ranks[i]).unwrap_or(s.count);if at==LIMIT{return;}let end=s.count.min(LIMIT-1);for j in(at..end).rev(){s.results[j+1]=s.results[j];s.ranks[j+1]=s.ranks[j];}s.results[at]=Some(r);s.ranks[at]=score;s.count=(s.count+1).min(LIMIT);s.result=viewed.and_then(|old|s.results[..s.count].iter().position(|v|*v==Some(old)).or_else(||if signature(&evaluate(s,&old))==key{Some(at)}else{None})).unwrap_or(s.result.min(s.count-1));if previous.is_none(){if let Some(w)=s.offense.filter(|_|s.goal_count==0){if let Some(m)=crate::set_offense::metrics(w,&evaluate(s,&r).points){let baseline=crate::set_offense::metrics(w,&[0;206]).map_or(0,|v|v.score);if m.score>baseline{let mut damage=[0i8;206];for (n,v)in [m.score,(m.weak_raw*1000.0)as u32,(m.weak_element*1000.0)as u32].iter().enumerate(){for(i,b)in v.to_le_bytes().iter().enumerate(){damage[n*4+i]=*b as i8;}}s.search.observe(damage);}}}else{s.search.observe(key);}}
+ let key=signature(&evaluate(s,&r));let weapon=if s.joint{s.search_weapon}else{s.equipped_weapon.filter(|&(_,element,status,slots)|slots==s.weapon_slots&&s.priority.is_none_or(|p|p.element==element&&p.status==status)).map(|w|w.0)}.map_or(NO_WEAPON,|v|v as u16);
+ let viewed=if s.view_pinned&&s.result<s.count{s.results[s.result].map(|r|(r,s.result_weapons[s.result]))}else{None};
+ // The weapon identity is part of a joint suggestion and of a pinned view.
+ let previous=(0..s.count).find(|&i|(!s.joint||s.result_weapons[i]==weapon)&&s.results[i].is_some_and(|old|signature(&evaluate(s,&old))==key));
+ if let Some(i)=previous{if s.ranks[i]<=score{return;}for j in i..s.count-1{s.results[j]=s.results[j+1];s.ranks[j]=s.ranks[j+1];s.result_weapons[j]=s.result_weapons[j+1];}s.count-=1;}
+ let at=(0..s.count).find(|&i|score<s.ranks[i]).unwrap_or(s.count);if at==LIMIT{return;}let end=s.count.min(LIMIT-1);
+ for j in(at..end).rev(){s.results[j+1]=s.results[j];s.ranks[j+1]=s.ranks[j];s.result_weapons[j+1]=s.result_weapons[j];}
+ s.results[at]=Some(r);s.ranks[at]=score;s.result_weapons[at]=weapon;s.count=(s.count+1).min(LIMIT);
+ s.result=viewed.and_then(|(old,node)|(0..s.count).find(|&i|s.results[i]==Some(old)&&s.result_weapons[i]==node).or_else(||if node==weapon&&signature(&evaluate(s,&old))==key{Some(at)}else{None})).unwrap_or(s.result.min(s.count-1));
+ if previous.is_none(){if let Some(w)=s.offense.filter(|_|s.goal_count==0){if let Some(m)=crate::set_offense::metrics(w,&evaluate(s,&r).points){let baseline=crate::set_offense::metrics(w,&[0;206]).map_or(0,|v|v.score);if m.score>baseline{let mut damage=[0i8;206];for (n,v)in [m.score,(m.weak_raw*1000.0)as u32,(m.weak_element*1000.0)as u32].iter().enumerate(){for(i,b)in v.to_le_bytes().iter().enumerate(){damage[n*4+i]=*b as i8;}}s.search.observe(damage);}}}else{s.search.observe(key);}}
 }
+
 pub fn activation(tree:u8,p:i16)->Option<usize>{let mut selected=None;for(i,a)in data::ACTIVATIONS.iter().enumerate(){if a.tree==tree&&((a.points>0&&p>=i16::from(a.points))||(a.points<0&&p<=i16::from(a.points))){if selected.is_none_or(|old:usize|a.points.abs()>data::ACTIVATIONS[old].points.abs()){selected=Some(i);}}}selected}
 fn active(tree:u8,p:i16)->bool{applicable(tree)&&(activation(tree,p).is_some()||tree==data::TORSO_UP&&p>0)}
 pub fn skill_name(tree:u8)->&'static str{let p=state().totals.points[tree as usize];activation(tree,p).map(|i|data::ACTIVATIONS[i].name).unwrap_or(if tree==data::TORSO_UP&&p>0{"Torso Up"}else{"Not active"})}
 pub fn target(tree:u8)->Option<i8>{let s=state();s.goals[..s.goal_count].iter().map(|&i|&data::ACTIVATIONS[i]).find(|a|a.tree==tree).map(|a|a.points)}
-pub fn refresh_summary(){let s=mutable();let Some(r)=s.results.get(s.result).filter(|_|s.result<s.count).copied().flatten()else{return;};if s.cached==Some(r){return;}s.wish_report=None;s.totals=evaluate(s,&r);s.cached=Some(r);s.skill_count=0;s.active_count=0;
+pub fn refresh_summary(){let s=mutable();
+ #[cfg(target_arch="arm")]show_result_weapon(s);
+ let Some(r)=s.results.get(s.result).filter(|_|s.result<s.count).copied().flatten()else{return;};let weapon=s.result_weapons[s.result];if s.cached==Some(r)&&s.cached_weapon==weapon{return;}s.wish_report=None;s.totals=evaluate(s,&r);s.cached=Some(r);s.cached_weapon=weapon;s.skill_count=0;s.active_count=0;
  for tree in 1..206{if s.totals.present[tree]&&s.totals.points[tree]!=0{s.skill_rows[s.skill_count]=tree as u8;s.skill_count+=1;if tree!=data::TORSO_UP as usize&&s.totals.points[tree]>0&&active(tree as u8,s.totals.points[tree]){s.active_count+=1;}}}
  let goals=s.goals;let n=s.goal_count;let points=s.totals.points;s.skill_rows[..s.skill_count].sort_unstable_by_key(|&tree|{let requested=goals[..n].iter().any(|&i|data::ACTIVATIONS[i].tree==tree);let p=points[tree as usize];(if requested{0}else if active(tree,p)&&p<0{1}else if active(tree,p){2}else{3},tree)});s.skill_row=s.skill_row.min(s.skill_count.saturating_sub(1));
 }
@@ -411,14 +614,14 @@ pub fn show_skills(){browse();refresh_summary();let s=mutable();s.skills=true;s.
 
 #[cfg(target_arch="arm")]
 pub fn saved_build()->Option<crate::set_saved::Saved>{
- let s=state();if !s.show_results{return None;}let r=s.results.get(s.result).filter(|_|s.result<s.count)?.as_ref()?;let mut out=crate::set_saved::Saved::new();
+ refresh_summary();let s=state();if !s.show_results{return None;}let r=s.results.get(s.result).filter(|_|s.result<s.count)?.as_ref()?;let mut out=crate::set_saved::Saved::new();
  let mut name=crate::Text::new();for(i,&goal)in s.goals[..s.goal_count].iter().enumerate(){let _=core::fmt::Write::write_fmt(&mut name,format_args!("{}{}",if i==0{""}else{" + "},data::ACTIVATIONS[goal].name));}
  if name.str().is_empty(){let _=core::fmt::Write::write_str(&mut name,"Saved build");}let mut end=name.str().len().min(48);while !name.str().is_char_boundary(end){end-=1;}out.set_name(&name.str()[..end]).ok()?;
  for slot in 0..5{out.armor[slot]=armor::ARMOR[id(s,r,slot)].key;}
  if r.charm>0{let c=&player::snapshot().charms[r.charm as usize-1];out.charm_box=c.box_index;out.charm_slots=c.slots;for i in 0..2{out.charm_trees[i]=c.skills[i].tree;out.charm_points[i]=c.skills[i].points;}}
  out.jewel_count=r.jewel_count;for(i,p)in r.jewels[..r.jewel_count as usize].iter().enumerate(){out.jewels[i]=crate::set_saved::SavedJewel{native:data::DECO[jewel_id(p.jewel as usize)].native,gear:p.gear};}
  out.goal_count=s.goal_count as u8;for(i,&goal)in s.goals[..s.goal_count].iter().enumerate(){out.goal_trees[i]=data::ACTIVATIONS[goal].tree;out.goal_points[i]=data::ACTIVATIONS[goal].points;}
- let p=s.priority.unwrap_or_else(crate::set_workbench::profile);out.weapon=[p.weapon,p.element,p.status,s.weapon_slots];Some(out)
+ let p=s.priority.unwrap_or_else(crate::set_workbench::profile);out.weapon=[p.weapon,p.element,p.status,s.weapon_slots];out.weapon_key=result_weapon_node().map_or(0,|node|crate::weapon_data::WEAPONS[node].key);Some(out)
 }
 #[cfg(target_arch="arm")]
 pub fn restore_goals(build:&crate::set_saved::Saved){let s=mutable();s.goal_count=0;s.goals.fill(usize::MAX);for i in 0..build.goal_count as usize{if let Some(id)=data::ACTIVATIONS.iter().position(|a|a.tree==build.goal_trees[i]&&a.points==build.goal_points[i]){s.goals[s.goal_count]=id;s.goal_count+=1;}}}
@@ -431,8 +634,17 @@ pub fn restore_saved(build:&crate::set_saved::Saved)->bool{
  for(i,j)in build.jewels[..build.jewel_count as usize].iter().enumerate(){let Some(id)=data::DECO.iter().position(|d|d.native==j.native)else{return false;};r.jewels[i]=solver::Placement{jewel:id as u32,gear:j.gear};}
  let s=mutable();for slot in 0..5{s.armor_count[slot]=1;s.armor_ids[slot][0]=ids[slot]as u16|if owns_in(s,ids[slot]){0}else{0x8000};}
  s.jewel_count=data::DECO.len();for i in 0..s.jewel_count{s.jewel_ids[i]=i as u16|0x8000;}
- s.weapon_slots=build.weapon[3];s.priority=Some(skills::PriorityProfile::new(build.weapon[0],build.weapon[1],build.weapon[2]));capture_offense(s);let(c,u)=slots_for(s,&r);if (0..7).any(|i|u[i]>c[i]){return false;}
- s.results.fill(None);s.results[0]=Some(r);s.count=1;s.result=0;s.show_results=true;s.cached=None;s.phase=Phase::Complete;s.status="Saved build. Run a new search to verify current progression.";
+ s.joint=false;s.weapon_slots=build.weapon[3];s.priority=Some(skills::PriorityProfile::new(build.weapon[0],build.weapon[1],build.weapon[2]));
+ let saved_node=if build.weapon_key==0{None}else{let Some(node)=crate::weapon_data::WEAPONS.iter().position(|w|w.key==build.weapon_key)else{return false;};if crate::world::TREE[node].kind!=build.weapon[0]{return false;}Some(node)};
+ if let Some(node)=saved_node{
+  // Exact identity can outlive incomplete offensive metadata. Preserve such
+  // saved builds with unavailable EFR instead of inventing missing affinity.
+  let native_slots=crate::weapon_data::WEAPONS[node].stats.iter().find(|&&(k,_)|k=="Slots").and_then(|&(_,v)|v.parse::<u8>().ok().or_else(||if !v.is_empty()&&v.chars().all(|c|matches!(c,'-'|'―')){Some(0)}else{None}));
+  if native_slots!=Some(build.weapon[3]){return false;}
+  s.equipped_weapon=Some((node,build.weapon[1],build.weapon[2],build.weapon[3]));s.search_weapon=Some(node);capture_offense(s);
+ }else{capture_offense(s);}
+ let(c,u)=slots_for(s,&r);if (0..7).any(|i|u[i]>c[i]){return false;}
+ s.results.fill(None);s.result_weapons.fill(NO_WEAPON);s.result_weapons[0]=saved_node.or_else(||s.equipped_weapon.filter(|&(_,element,status,slots)|slots==s.weapon_slots&&element==build.weapon[1]&&status==build.weapon[2]&&s.offense.is_some()).map(|w|w.0)).map_or(NO_WEAPON,|v|v as u16);s.results[0]=Some(r);s.count=1;s.result=0;s.show_results=true;s.cached=None;s.phase=Phase::Complete;s.status="Saved build. Run a new search to verify current progression.";
  restore_goals(build);refresh_summary();true
 }
 #[cfg(target_arch="arm")]
@@ -449,7 +661,45 @@ pub fn scroll_summary(down:bool){let s=mutable();s.skills=true;s.skill_row=if do
 pub fn focus_skill(index:usize){browse();refresh_summary();let s=mutable();s.skills=true;s.skill_row=index.min(s.skill_count.saturating_sub(1));}
 
 #[cfg(test)]mod automatic_regressions{
- #[test]fn equal_damage_prefers_defense_before_comfort(){let p=[100,0,200,30,40,50];assert!(super::defense_priority(p,200)<super::defense_priority([100,0,200,0,0,0],60));assert!(super::defense_priority([99,0,200,30,40,50],60)<super::defense_priority(p,200));}
+ #[test]fn recommendation_bucket_affects_automatic_ranking_and_seed_scan(){
+  let mut local=super::State::new();let s=&mut local;s.goal_count=0;s.offense=Some(crate::set_offense::Weapon{raw:180,affinity:0,kind:0,sharp:[[0,0,0,0,10,0,0];3],elements:[(0,0);2]});
+  let mut profile=crate::set_skills::PriorityProfile::new(0,0,0);profile.groups[2]=1;s.priority=Some(profile);
+  let mut preferred=crate::set_skills::Totals{points:[0;206],present:[false;206]};preferred.points[2]=10;
+  let plain=crate::set_skills::Totals{points:[0;206],present:[false;206]};
+  assert!(super::priority_key(s,&preferred,0,1,10)<super::priority_key(s,&plain,0,0,0),"automatic EFR mode must respect primary skill priorities");
+  s.focus_scan=3;s.focus_count=0;s.focus=None;super::scan_focus(s);
+  assert_eq!(s.focus_scan,4,"a primary skill without generic EFR gain must still be inspected for a seed");
+ }
+ #[test]fn joint_ranking_compares_absolute_damage_and_only_the_matching_element(){
+  let mut s=super::State::new();s.joint=true;s.joint_target=30;
+  let all=crate::set_skills::Totals{points:[0;206],present:[false;206]};
+  let mut w=crate::set_offense::Weapon{raw:100,affinity:0,kind:3,sharp:[[0,0,0,0,10,0,0];3],elements:[(30,10),(27,80)]};
+  s.offense=Some(w);let m=crate::set_offense::metrics(w,&all.points).unwrap();let low=super::damage_index(&s,&all,m);
+  w.elements[1]=(27,1);s.offense=Some(w);let m=crate::set_offense::metrics(w,&all.points).unwrap();assert_eq!(low,super::damage_index(&s,&all,m),"unselected fire must not improve the ice objective");
+  w.raw=200;s.offense=Some(w);let m=crate::set_offense::metrics(w,&all.points).unwrap();assert!(super::damage_index(&s,&all,m)>low,"per-weapon relative baseline must not erase base raw differences");
+  s.joint_target=255;assert_eq!(super::damage_index(&s,&all,m),super::absolute_damage_score(m.weak_raw,None),"raw and status targets never invent status damage");
+ }
+ #[test]fn joint_retention_and_pinning_include_the_weapon_identity(){
+  let mut s=super::State::new();s.joint=true;s.search_weapon=Some(1);
+  let r=crate::set_solver::Solution{armor:[0;5],charm:0,jewels:[crate::set_solver::Placement::default();crate::set_solver::MAX_JEWELS],jewel_count:0,totals:[0;6]};
+  super::retain(&mut s,r,[2;12]);s.view_pinned=true;s.search_weapon=Some(2);super::retain(&mut s,r,[1;12]);
+  assert_eq!(s.count,2,"equal armor and skills on different weapons are distinct suggestions");assert_eq!(&s.result_weapons[..2],&[2,1]);assert_eq!(s.result,1,"browsing must stay on the same weapon when results reorder");
+ }
+ #[test]fn joint_candidates_must_fit_their_actual_weapon_slots(){
+  let mut s=super::State::new();s.joint=true;s.weapon_slots=0;
+  let mut r=crate::set_solver::Solution{armor:[0;5],charm:0,jewels:[crate::set_solver::Placement::default();crate::set_solver::MAX_JEWELS],jewel_count:1,totals:[0;6]};r.jewels[0]=crate::set_solver::Placement{jewel:0,gear:6};
+  assert!(super::bonus_score(&s,&mut r).is_none());s.weapon_slots=1;assert!(super::bonus_score(&s,&mut r).is_some());
+ }
+
+ #[test]fn joint_publication_keeps_required_skills_hard(){
+  let mut s=super::State::new();s.joint=true;s.goals[0]=6;s.goal_count=1;
+  let r=crate::set_solver::Solution{armor:[0;5],charm:0,jewels:[crate::set_solver::Placement::default();crate::set_solver::MAX_JEWELS],jewel_count:0,totals:[0;6]};
+  super::publish_improvement(&mut s,r);assert_eq!(s.count,0,"an invalid required-skill incumbent must never be published");
+  s.weapon_slots=1;s.jewel_ids[4]=4;let mut valid=r;valid.jewel_count=1;valid.jewels[0]=crate::set_solver::Placement{jewel:4,gear:6};super::publish_improvement(&mut s,valid);
+  assert_eq!(s.count,1);assert_eq!(s.results[0].unwrap().jewel_count,1,"jewel trimming must preserve a required negative activation too");
+ }
+
+ #[test]fn all_priority_buckets_survive_and_defense_breaks_ties(){let p=[100,0,200,30,40,50];assert!(super::defense_priority(p,200)<super::defense_priority(p,60));assert!(super::defense_priority([100,0,200,30,40,49],60)<super::defense_priority(p,200));assert!(super::defense_priority([99,0,200,30,40,50],60)<super::defense_priority(p,200));}
  #[test]fn owned_warmup_never_replaces_the_available_pool(){let mut selected=[0;5];let all=[100,110,120,130,140];let owned=[3,4,5,6,7];assert!(super::owned_seed_pool(true,false,all,owned,&mut selected));assert_eq!(selected,owned);assert!(!super::owned_seed_pool(false,false,all,owned,&mut selected));assert_eq!(selected,all);assert!(!super::owned_seed_pool(true,false,all,[0,4,5,6,7],&mut selected));assert_eq!(selected,all);}
 }
 

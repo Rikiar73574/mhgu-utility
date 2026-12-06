@@ -40,3 +40,4 @@ jasmithc/mhgu-rng (translated from apmnnn/mhxx-rng), verified against native MHG
 `licenses/mhgu-rng-MIT.txt`. No saves or owned game data are included.
 
 - Utility text uses an Open Sans subset, Copyright 2020 The Open Sans Project Authors, under SIL Open Font License 1.1. See `licenses/OpenSans-OFL.txt`.
+- Utility and Set Builder header titles use a subset of Noto Serif Display Medium, Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic), under SIL Open Font License 1.1. Source: `/usr/share/fonts/noto/NotoSerifDisplay-Medium.ttf`; the subset retains the original font copyright/license metadata and only the title glyphs. See `licenses/NotoSerifDisplay-OFL.txt`.

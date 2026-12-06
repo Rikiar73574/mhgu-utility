@@ -5,13 +5,16 @@ use core::fmt::{self, Write};
 pub const CAPACITY: usize = 12;
 pub const MAX_BYTES: usize = 16 * 1024;
 pub const TREE_COUNT: usize = 206;
-const HEADER: &str = "utility-set-builder=2";
+const HEADER: &str = "utility-set-builder=3";
 const DEFAULTS: &str = "utility-set-builder=1\nvillage=255\nhub=255\nowned_only=0\norder=0,1,2,3\ntrees=default\nbuilds=0\nend\n";
+pub const fn valid_weapon_target(target:u8)->bool{matches!(target,0|255|27..=31|1..=3|92)}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Preferences {
     pub village: u8,
     pub hub: u8,
     pub owned_only: bool,
+    pub suggest_weapons: bool,
+    pub weapon_target: u8,
     pub order: [u8; 4],
     pub trees: [u8; TREE_COUNT],
     pub groups: [u8; TREE_COUNT],
@@ -22,13 +25,15 @@ impl Preferences {
             village: 255,
             hub: 255,
             owned_only: false,
+            suggest_weapons: false,
+            weapon_target: 0,
             order: [0, 1, 2, 3],
             trees: [0; TREE_COUNT],
             groups: [0; TREE_COUNT],
         }
     }
     pub fn validate(&self) -> Result<(), Error> {
-        if !(self.village == 255 || self.village <= 10) || !(self.hub == 255 || self.hub <= 11) || self.groups.iter().any(|&g|g>4) {
+        if !(self.village == 255 || self.village <= 10) || !(self.hub == 255 || self.hub <= 11) || !valid_weapon_target(self.weapon_target) || self.groups.iter().any(|&g|g>4) {
             return Err(Error::Invalid);
         }
         let mut seen = 0u8;
@@ -66,6 +71,8 @@ pub struct Saved {
     pub goal_points: [i8; 6],
     pub goal_count: u8,
     pub weapon: [u8; 4],
+    /// Stable catalog key; zero denotes a legacy build without an exact weapon.
+    pub weapon_key: u32,
 }
 fn valid_name(name: &str) -> bool {
     !name.trim().is_empty() && name.len() <= 48 && !name.chars().any(char::is_control)
@@ -86,6 +93,7 @@ impl Saved {
             goal_points: [0; 6],
             goal_count: 0,
             weapon: [14, 0, 0, 0],
+            weapon_key: 0,
         }
     }
     pub fn name(&self) -> &str {
@@ -231,6 +239,8 @@ pub fn encode<'a>(s: &Store, bytes: &'a mut [u8]) -> Result<&'a str, Error> {
         writeln!(w, "village={}", s.preferences.village)?;
         writeln!(w, "hub={}", s.preferences.hub)?;
         writeln!(w, "owned_only={}", s.preferences.owned_only as u8)?;
+        writeln!(w, "suggest_weapons={}", s.preferences.suggest_weapons as u8)?;
+        writeln!(w, "weapon_target={}", s.preferences.weapon_target)?;
         list(&mut w, "order", &s.preferences.order)?;
         if s.preferences.trees.iter().all(|&v| v == 0) {
             w.write_str("trees=default\n")?;
@@ -256,6 +266,7 @@ pub fn encode<'a>(s: &Store, bytes: &'a mut [u8]) -> Result<&'a str, Error> {
                 writeln!(w, "goal={},{}", b.goal_trees[i], b.goal_points[i])?;
             }
             list(&mut w, "weapon", &b.weapon)?;
+            writeln!(w, "weapon_key={}", b.weapon_key)?;
             w.write_str("endbuild\n")?;
         }
         w.write_str("end\n")
@@ -307,7 +318,7 @@ pub fn parse(text: &str) -> Result<Store, Error> {
     }
     let mut lines = text.lines();
     let version=lines.next().ok_or(Error::Invalid)?;
-    if version!=HEADER && version!="utility-set-builder=1"{return Err(Error::Invalid);}
+    if version!=HEADER && version!="utility-set-builder=2" && version!="utility-set-builder=1"{return Err(Error::Invalid);}
     let mut s = Store::new();
     s.preferences.village = number(field(&mut lines, "village")?)?;
     s.preferences.hub = number(field(&mut lines, "hub")?)?;
@@ -316,12 +327,16 @@ pub fn parse(text: &str) -> Result<Store, Error> {
         "1" => true,
         _ => return Err(Error::Invalid),
     };
+    if version==HEADER{
+        s.preferences.suggest_weapons=match field(&mut lines,"suggest_weapons")?{"0"=>false,"1"=>true,_=>return Err(Error::Invalid)};
+        s.preferences.weapon_target=number(field(&mut lines,"weapon_target")?)?;
+    }
     s.preferences.order = array(field(&mut lines, "order")?, 0)?;
     let trees = field(&mut lines, "trees")?;
     if trees != "default" {
         s.preferences.trees = array(trees, 0)?;
     }
-    if version==HEADER {let groups=field(&mut lines,"groups")?;if groups!="default"{s.preferences.groups=array(groups,0)?;}}
+    if version!="utility-set-builder=1" {let groups=field(&mut lines,"groups")?;if groups!="default"{s.preferences.groups=array(groups,0)?;}}
     s.len = number(field(&mut lines, "builds")?)?;
     if s.len > CAPACITY {
         return Err(Error::TooLarge);
@@ -357,6 +372,7 @@ pub fn parse(text: &str) -> Result<Store, Error> {
             b.goal_points[i] = number(points)?;
         }
         b.weapon = array(field(&mut lines, "weapon")?, 0)?;
+        if version==HEADER{b.weapon_key=number(field(&mut lines,"weapon_key")?)?;}
         expect(&mut lines, "endbuild")?;
     }
     expect(&mut lines, "end")?;

@@ -16,13 +16,16 @@ else:raise AssertionError(('No slowdown near a target',labels[7]))
 assert '10 FPS'in labels[7],labels[7]
 assert all(0<ns<=200_000_000 for ns in n['sleep_calls'])
 # Keep timing in real elapsed seconds instead of the ImGui 100ms clamp.
-assert 'estimated'in labels[7]
+assert 'APPRAISE NOW'not in labels[7]
+assert 'COL 56FF56FF'not in labels[7]
+assert 'press in ~'in labels[7]or 'press now (estimate, manual)'in labels[7]or 'manual timing unverified'in labels[7]
+assert 'estimated'in labels[7]or 'measuring RNG pace'in labels[7]
 # Freeze RNG externally: slowdown must still expire and never rearm this target.
 for _ in range(80):n['render']()
 bounded=len(n['sleep_calls'])
 for _ in range(160):n['render']()
 assert len(n['sleep_calls'])==bounded,'slowdown continued or rearmed for the whole search'
-assert 'normal FPS'in labels[7],labels[7]
+assert 'Normal FPS'in labels[7],labels[7]
 n['hid'](1<<5);count=len(n['sleep_calls']);n['render']();n['hid'](0)
 for _ in range(5):n['render']()
 assert len(n['sleep_calls'])==count,'pacing remained after closing'

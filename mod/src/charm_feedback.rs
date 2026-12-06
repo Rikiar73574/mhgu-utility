@@ -11,3 +11,6 @@ pub fn assess(actual:Rng,target:Rng,desired:Charm,results:&[Charm])->Outcome{
 }
 /// Estimates only: RNG advances are not game frames. Use the observed rate.
 pub fn timing_estimate(advances:u32,rate:f32,frame_seconds:f32)->Option<(u32,u32)>{if !rate.is_finite()||rate<=0.0||!frame_seconds.is_finite()||frame_seconds<=0.0{return None;}let seconds=advances as f32/rate;Some(((seconds/frame_seconds+0.5)as u32,(seconds*1000.0+0.5)as u32))}
+/// Manual press estimate only. A configured lead is not measured input latency;
+/// keep the RNG target countdown separate and require a current observed rate.
+pub fn press_eta(remaining:u32,rate:Option<f32>,lead_ms:u32)->Option<f32>{let rate=rate?;if !rate.is_finite()||rate<=0.0{return None;}Some((remaining as f32/rate-lead_ms as f32/1000.0).max(0.0))}

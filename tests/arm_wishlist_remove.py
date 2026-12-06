@@ -1,13 +1,14 @@
 """Exercise Wishlist removal in the compiled ARM UI with isolated file fixtures."""
 import ast,os,re,subprocess,sys,tempfile
 from pathlib import Path
+from weapon_fixture_data import weapon_source
 ROOT=Path(__file__).resolve().parents[1]
 if len(sys.argv)==1:
  for case in ['middle','last','filtered','recipe','empty','failed','mouse','mouse_failed']:
   subprocess.run([sys.executable,__file__,case],check=True)
  sys.exit(0)
 case=sys.argv[1]
-weapons=[line for line in (ROOT/'build/generated/weapon_data.rs').read_text().splitlines() if line.startswith('Weapon{')]
+weapons=[line for line in weapon_source(ROOT/'build/generated/weapon_data.rs').splitlines() if line.startswith('Weapon{')]
 nodes=[line for line in (ROOT/'build/generated/world.rs').read_text().splitlines() if line.startswith('Node{')]
 key=lambda i:int(re.search(r'key:(\d+)',weapons[i])[1])
 names=[re.search(r'name:"([^"]+)"',line)[1] for line in nodes]

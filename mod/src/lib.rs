@@ -2,7 +2,7 @@
 #[path="../../compat/mapassist-guard/src/runtime.rs"]mod mapassist_guard;
 mod charm_slow;mod charm_panel;mod charm_feedback;mod charm_rng;mod charm_native;mod charm_sniper;mod charm_targets;mod charm_search;mod charm_config;
 mod gather;mod gather_map;mod gather_filter;mod gather_menu;mod gather_zones;mod start_menu;
-mod set_equipped;mod set_efr;mod set_offense;mod set_workbench;mod set_saved;mod set_focus;mod skill_text;mod set_builder;mod set_skills;mod set_solver;mod set_player;mod set_unlock;mod set_data{include!(concat!(env!("OUT_DIR"),"/set_data.rs"));}
+mod set_weapons;mod set_equipped;mod set_efr;mod set_offense;mod set_workbench;mod set_saved;mod set_focus;mod skill_text;mod set_builder;mod set_skills;mod set_solver;mod set_player;mod set_unlock;mod set_data{include!(concat!(env!("OUT_DIR"),"/set_data.rs"));}
 mod ui_font;mod hint_tokens;mod settings;mod storage;mod editor;mod game_ui;mod game_ui_data{include!(concat!(env!("OUT_DIR"),"/game_ui.rs"));}mod quest;mod quest_data {include!(concat!(env!("OUT_DIR"),"/quest_data.rs"));}mod search;mod armor_preview;mod armor;mod armor_data { include!(concat!(env!("OUT_DIR"),"/armor_data.rs")); }mod quick_map;mod inventory;mod wishlist;mod native_hint;mod smithy;mod item;mod item_data { include!(concat!(env!("OUT_DIR"),"/item_data.rs")); }mod ui_art;mod ui_pixels { include!(concat!(env!("OUT_DIR"),"/ui_pixels.rs")); }mod weapon;mod weapon_data { include!(concat!(env!("OUT_DIR"),"/weapon_data.rs")); }mod map_art;mod map_pixels { include!(concat!(env!("OUT_DIR"),"/map_pixels.rs")); }mod layout;mod desktop;mod control;mod input;mod catalog { include!(concat!(env!("OUT_DIR"),"/catalog.rs")); }mod world { include!(concat!(env!("OUT_DIR"),"/world.rs")); }mod context;mod view;
 use core::{cell::UnsafeCell,fmt::{self,Write}};
 use forge::{imgui,input::{Input,Button}};
@@ -31,7 +31,7 @@ fn location_available(id:usize,rank:u8)->bool{
  world::QUESTS.iter().any(|&(_,loc,r)|loc as usize==id&&r==rank)&&world::GATHER.iter().any(|r|r.loc as usize==id&&r.rank==rank&&!r.supply)
 }
 fn rebuild(u:&mut Ui){if !u.dirty{return;}u.count=0;
- if u.builder&&u.detail==usize::MAX{for(i,a)in set_data::ACTIVATIONS.iter().enumerate(){if a.points>0&&query_match(a.name,u){u.results[u.count]=i as u16;u.count+=1;}}u.results[..u.count].sort_unstable_by_key(|&i|set_data::ACTIVATIONS[i as usize].name);u.selected=u.selected.min(u.count.saturating_sub(1));u.dirty=false;return;}
+ if u.builder&&u.detail==usize::MAX{for(i,a)in set_data::ACTIVATIONS.iter().enumerate(){if a.points>0&&set_workbench::skill_matches(a.tree)&&query_match(a.name,u){u.results[u.count]=i as u16;u.count+=1;}}u.results[..u.count].sort_unstable_by_key(|&i|set_data::ACTIVATIONS[i as usize].name);u.selected=u.selected.min(u.count.saturating_sub(1));u.dirty=false;return;}
 
  if u.quick_map&&u.location>=0&&!location_available(u.location as usize,u.rank){u.zone_count=0;u.selected=0;u.dirty=false;return;}
  if u.tab==2&&u.location>=0&&!location_available(u.location as usize,u.rank){u.location=-1;u.zone=0;u.selected=0;u.detail=usize::MAX;u.depth=0;}
@@ -50,7 +50,7 @@ fn rebuild(u:&mut Ui){if !u.dirty{return;}u.count=0;
  }
  u.selected=u.selected.min(u.count.saturating_sub(1));u.dirty=false;
 }
-fn enter(u:&mut Ui,id:usize){if u.detail!=usize::MAX&&u.depth<24{u.history[u.depth]=DetailState{scroll:u.scroll,entry:u.detail,node:u.detail_node,recipe:u.recipe,link:u.link,tree:u.tree_focus,entered:u.panel_entered,armor_overview:u.armor_overview};u.depth+=1;}u.armor_overview=false;u.detail=id;u.detail_node=world::TREE.iter().position(|n|n.entry as usize==id).unwrap_or(usize::MAX);u.recipe=0;u.panel_entered=true;u.tree_focus=u.detail_node!=usize::MAX;u.scroll=0;u.link=0;}
+fn enter(u:&mut Ui,id:usize){if u.detail!=usize::MAX&&u.depth<24{u.history[u.depth]=DetailState{scroll:u.scroll,entry:u.detail,node:u.detail_node,recipe:u.recipe,link:u.link,tree:u.tree_focus,entered:u.panel_entered,armor_overview:u.armor_overview};u.depth+=1;}u.armor_overview=false;u.detail=id;u.detail_node=world::TREE.iter().position(|n|n.entry as usize==id).unwrap_or(usize::MAX);u.recipe=0;u.panel_entered=true;u.tree_focus=u.detail_node!=usize::MAX;u.scroll=0;u.link=0;if armor::active(u){set_player::refresh();}}
 fn back(u:&mut Ui){if u.pc_search{u.pc_search=false;}else if u.typing{u.typing=false;}else if weapon::active(u)&&!u.tree_focus{u.tree_focus=true;u.panel_entered=true;}else if u.depth>0{u.depth-=1;let old=u.history[u.depth];u.detail=old.entry;u.detail_node=old.node;u.recipe=old.recipe;u.link=old.link;u.tree_focus=old.tree;u.panel_entered=old.entered;u.armor_overview=old.armor_overview;u.scroll=old.scroll;}else if u.detail!=usize::MAX{u.detail=usize::MAX;}else if u.tab==6&&charm_config::back(){}else if u.builder{set_builder::back(u);}else if u.planner&&quest::close_group(){}else if u.planner{u.planner=false;}else if u.tab==0&&(u.item_category>=0||u.len>0){u.item_category=-1;u.len=0;u.selected=0;u.dirty=true;}else if u.tab==4&&(u.armor_slot!=-1||u.len>0){u.armor_slot=-1;u.len=0;u.selected=0;u.dirty=true;}else if u.tab==1&&u.weapon>=0{u.weapon=-1;u.selected=0;u.dirty=true;}else if u.tab==2&&u.location>=0{u.location=-1;u.selected=0;u.dirty=true;}else{input::close();}}
 fn activate(u:&mut Ui){
  if u.tab==5&&!u.builder{set_workbench::enter(5);set_builder::open(u);return;}
