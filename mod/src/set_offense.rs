@@ -1,6 +1,6 @@
-//! Unbuffed peak and fixed-contact sharpness averages, not DPS. Weakness
+//! Unbuffed peak and sharpening-cycle indices, not measured DPS. Weakness
 //! Exploit assumes a physical hitzone >=45. Conditional, draw, ammo/shot,
-//! phial, charge and sharpening-uptime effects are excluded.
+//! phial and charge effects are excluded. Cycle timing is an explicit model.
 use crate::{set_data,set_efr};
 
 #[derive(Clone,Copy,Debug)]
@@ -8,8 +8,10 @@ pub struct Weapon{pub raw:u16,pub affinity:i16,pub kind:u8,pub sharp:[[u8;7];3],
 #[derive(Clone,Copy,Debug)]
 pub struct Metrics{pub raw:f32,pub weak_raw:f32,pub element:f32,pub weak_element:f32,pub score:u32}
 
-/// Ordinary base-cost-one contacts, with no sharpening or special-move costs.
-pub const SUSTAINED_HITS:u32=50;
+/// Shared comparison assumptions, not measured animation or weapon DPS.
+pub const CONTACTS_PER_SECOND:f32=2.0;
+#[derive(Clone,Copy,Debug)]
+pub struct Cycle{pub metrics:Metrics,pub hits:f32,pub through:u8,pub sharpen_seconds:f32}
 
 pub fn effective_points(points:&[i16;206])->Option<[i16;206]>{
  let mut p=*points;
@@ -64,10 +66,10 @@ pub fn metrics(w:Weapon,points:&[i16;206])->Option<Metrics>{
  scored(w,points,indices(w,&[0;206])?)
 }
 
-/// Mean indices over 50 ordinary contacts from the selected full sharpness
-/// row. Kiranico gauge pixels represent five sharpness units each. Razor Sharp
-/// uses expected half-cost consumption; Blunt Edge doubles it. After depletion
-/// contacts remain red. Bounces, special moves and sharpening uptime are absent.
+/// Repeatable sharpness cycle, including modeled sharpening downtime. Evaluate
+/// each color boundary down to green and retain the best weak-point objective.
+/// Below-green weapons use their best color rather than inventing higher colors.
+/// One contact normally costs one sharpness unit; Razor Sharp uses mean cost.
 pub fn sustained(w:Weapon,points:&[i16;206])->Option<Metrics>{
  scored_sustained(w,points,sustained_indices(w,&[0;206])?)
 }
@@ -79,22 +81,34 @@ fn scored_sustained(w:Weapon,points:&[i16;206],base:Metrics)->Option<Metrics>{
 fn sustained_indices(w:Weapon,p:&[i16;206])->Option<Metrics>{
  if w.kind>13{return None;}
  if w.kind>=11{return at_color(w,p,None);}
+ Some(cycle_indices(w,p)?.metrics)
+}
+
+pub fn cycle(w:Weapon,points:&[i16;206])->Option<Cycle>{
+ if w.kind>=11{return None;}
+ cycle_indices(w,&effective_points(points)?)
+}
+
+fn cycle_indices(w:Weapon,p:&[i16;206])->Option<Cycle>{
  let row=if p[35]>=15{2}else if p[35]>=10{1}else{0};
- if !w.sharp[row].iter().any(|&n|n>0){return None;}
+ let top=set_efr::best_sharpness(&w.sharp,p[35])?;
  let cost=if p[36]>=10{0.5}else if p[36]<=-10{2.0}else{1.0};
- let mut remaining=SUSTAINED_HITS as f32;
- let mut result=Metrics{raw:0.0,weak_raw:0.0,element:0.0,weak_element:0.0,score:0};
- for color in (0..7).rev(){
-  // Red is the floor even after all stored gauge units are consumed.
-  let hits=if color==0{remaining}else{remaining.min(f32::from(w.sharp[row][color])*5.0/cost)};
-  if hits<=0.0{continue;}
+ let sharpen_seconds=if p[34]>=10{1.0}else if p[34]<=-10{5.0}else{4.0};
+ let downtime=sharpen_seconds*CONTACTS_PER_SECOND;
+ let mut hits=0.0;let mut best=None;let mut best_score=-1.0;
+ let mut sum=Metrics{raw:0.0,weak_raw:0.0,element:0.0,weak_element:0.0,score:0};
+ for color in (usize::from(top.min(3))..=usize::from(top)).rev(){
+  let contacts=f32::from(w.sharp[row][color])*5.0/cost;
+  if contacts<=0.0{continue;}hits+=contacts;
   let m=at_color(w,p,Some(color as u8))?;
-  let weight=hits/SUSTAINED_HITS as f32;
-  result.raw+=m.raw*weight;result.weak_raw+=m.weak_raw*weight;
-  result.element+=m.element*weight;result.weak_element+=m.weak_element*weight;
-  remaining-=hits;if remaining<=0.0{break;}
+  sum.raw+=m.raw*contacts;sum.weak_raw+=m.weak_raw*contacts;
+  sum.element+=m.element*contacts;sum.weak_element+=m.weak_element*contacts;
+  let total=hits+downtime;
+  let metrics=Metrics{raw:sum.raw/total,weak_raw:sum.weak_raw/total,element:sum.element/total,weak_element:sum.weak_element/total,score:0};
+  let objective=if metrics.weak_element>0.0{metrics.weak_raw*metrics.weak_element}else{metrics.weak_raw};
+  if objective>best_score{best_score=objective;best=Some(Cycle{metrics,hits,through:color as u8,sharpen_seconds});}
  }
- Some(result)
+ best
 }
 
 /// Positive objective gain for activating one native tier, used to focus seed
@@ -121,7 +135,7 @@ pub fn progress(w:Weapon,points:&[i16;206])->u32{
    total=total.saturating_add(((u64::from(gain)*have as u64)/target as u64)as u32);
   }
  };
- for tree in [18,27,28,29,30,31,32,35,36,39,70,71,74,75,76]{
+ for tree in [18,27,28,29,30,31,32,34,35,36,39,70,71,74,75,76]{
   let have=points[tree];let target=match tree{
    18|70=>if have<10{10}else if have<15{15}else{20},
    27..=31|35=>if have<10{10}else{15},

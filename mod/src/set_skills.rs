@@ -203,9 +203,10 @@ impl PriorityProfile {
 }
 
 /// Componentwise dominance on complete raw charm skills, never just search goals.
-/// Negative/special skill arithmetic stays exhaustive. Equal charms keep one stable representative.
+/// Missing ordinary skills count as zero, including when removing a penalty.
+/// Special skill arithmetic stays exhaustive. Equal charms keep one stable representative.
 pub fn charm_dominates(a_slots:u8,a:[(u8,i8);2],b_slots:u8,b:[(u8,i8);2])->bool{
- if a_slots<b_slots||a.iter().chain(b.iter()).any(|&(t,p)|t!=0&&(p<0||t>=TORSO_UP)){return false;}
+ if a_slots<b_slots||a.iter().chain(b.iter()).any(|&(t,_)|t>=TORSO_UP){return false;}
  for &(tree,_) in a.iter().chain(b.iter()){
   if tree==0{continue;}
   let value=|rows:[(u8,i8);2]|rows.iter().filter(|&&(t,_)|t==tree).map(|&(_,p)|i16::from(p)).sum::<i16>();

@@ -13,7 +13,8 @@ for _ in range(2500):
     out=render()
     if 'Build status' in out:break
 else:raise AssertionError(('No build fixture',out))
-assert any('50-hit average' in t for t in out),('sustained estimate missing',out)
+assert any('Sustained index' in t for t in out),('sustained estimate missing',out)
+assert any('Equipped cycle' in t for t in out),('equipped sustained comparison missing',out)
 press(1<<2) # Freeze the fixture so identity does not change while checking it.
 for _ in range(6):out=press(1<<15)
 weapon=next(t for t in out if ' Lv' in t)

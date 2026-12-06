@@ -61,31 +61,31 @@ fn close(a:f32,b:f32){assert!((a-b).abs()<0.02,"{a} != {b}");}
  assert!(element_crit.score>no_element_crit.score);
 }
 
-#[test]fn sustained_consumes_actual_gauge_and_preserves_peak(){
+#[test]fn cycle_consumes_actual_gauge_and_preserves_peak(){
  let mut w=lance();w.raw=100;w.elements=[(27,20),(0,0)];
  w.sharp=[[10,4,20,20,4,2,0];3];
  let m=sustained(w,&[0;206]).unwrap();
- // Ten white contacts, twenty blue, then twenty green.
- close(m.raw,116.4);close(m.weak_raw,116.4);
- close(m.element,21.0);close(m.weak_element,21.0);
+ // Ten white, twenty blue, 100 green contacts plus eight downtime contacts.
+ close(m.raw,14220.0/138.0);close(m.weak_raw,14220.0/138.0);
+ close(m.element,2650.0/138.0);close(m.weak_element,2650.0/138.0);
  close(metrics(w,&[0;206]).unwrap().raw,132.0);
 }
 
 #[test]fn sustained_razor_sharp_and_blunt_edge_change_consumption(){
  let mut w=lance();w.raw=100;w.elements=[(27,20),(0,0)];w.sharp=[[10,4,20,20,4,2,0];3];
  let mut p=[0;206];p[36]=10;let m=sustained(w,&p).unwrap();
- close(m.raw,124.8);close(m.element,21.75);assert!(m.score>1_000_000);
- p[36]=-10;let m=sustained(w,&p).unwrap();close(m.raw,110.7);close(m.element,20.5);assert!(m.score<1_000_000);
+ close(m.raw,28440.0/268.0);close(m.element,5300.0/268.0);assert!(m.score>1_000_000);
+ p[36]=-10;let m=sustained(w,&p).unwrap();close(m.raw,7110.0/73.0);close(m.element,1325.0/73.0);assert!(m.score<1_000_000);
 }
 #[test]fn sustained_handicraft_selects_full_row_and_bludgeoner_follows_color(){
  let mut w=lance();w.raw=100;w.sharp=[[10,4,20,20,4,2,0],[10,4,20,20,4,4,0],[10,4,20,20,4,10,0]];
- let mut p=[0;206];p[35]=10;close(sustained(w,&p).unwrap().raw,121.8);
- p[35]=15;close(sustained(w,&p).unwrap().raw,132.0);
- p.fill(0);p[39]=10;close(sustained(w,&p).unwrap().raw,120.6);
+ let mut p=[0;206];p[35]=10;close(sustained(w,&p).unwrap().raw,105.0);
+ p[35]=15;close(sustained(w,&p).unwrap().raw,9000.0/78.0);
+ p.fill(0);p[39]=10;close(sustained(w,&p).unwrap().raw,15270.0/138.0);
 }
-#[test]fn sustained_reaches_red_and_keeps_gunners_and_invalid_inputs_consistent(){
+#[test]fn cycle_handles_low_sharpness_gunners_and_invalid_inputs(){
  let mut w=lance();w.raw=100;w.elements=[(27,20),(0,0)];w.sharp=[[1,1,1,0,0,0,0];3];
- let m=sustained(w,&[0;206]).unwrap();close(m.raw,57.5);close(m.element,6.5);
+ let m=sustained(w,&[0;206]).unwrap();close(m.raw,500.0/13.0);close(m.element,75.0/13.0);
  w.sharp=[[0;7];3];assert!(sustained(w,&[0;206]).is_none());
  for kind in 11..=13{w.kind=kind;let m=sustained(w,&[0;206]).unwrap();close(m.raw,100.0);close(m.element,20.0);}
  w.kind=14;assert!(sustained(w,&[0;206]).is_none());
@@ -95,17 +95,34 @@ fn close(a:f32,b:f32){assert!((a-b).abs()<0.02,"{a} != {b}");}
 #[test]fn sustained_compounds_follow_native_sharpness_leaves(){
  let mut w=lance();w.raw=100;w.sharp=[[10,4,20,20,4,2,0];3];
  for tree in [146,156,164,174,181]{
-  let mut p=[0;206];p[tree]=10;close(sustained(w,&p).unwrap().raw,124.8);
+  let mut p=[0;206];p[tree]=10;let mut reference=[0;206];for &(source,leaf,tier)in set_data::OFFENSE_COMPONENTS{if usize::from(source)==tree{reference[leaf as usize]=i16::from(tier);}}close(sustained(w,&p).unwrap().raw,sustained(w,&reference).unwrap().raw);
   close(metrics(w,&p).unwrap().raw,132.0);
-  p[36]=10;close(sustained(w,&p).unwrap().raw,124.8);
+  p[36]=10;let mut reference=[0;206];for &(source,leaf,tier)in set_data::OFFENSE_COMPONENTS{if usize::from(source)==tree{reference[leaf as usize]=i16::from(tier);}}close(sustained(w,&p).unwrap().raw,sustained(w,&reference).unwrap().raw);
   p[36]=-10;assert!(sustained(w,&p).is_none());
  }
- for tree in [157,198]{let mut p=[0;206];p[tree]=10;close(sustained(w,&p).unwrap().raw,116.4);}
+ for tree in [157,198]{let mut p=[0;206];p[tree]=10;close(sustained(w,&p).unwrap().raw,14220.0/138.0);}
 }
 #[test]fn seed_preferences_use_sustained_sharpness_and_partial_razor_sharp(){
  let mut w=lance();w.raw=100;w.sharp=[[10,4,20,20,4,2,0];3];
- assert_eq!(preference(w,36,10),8400);
- assert_eq!(preference(w,181,10),8400);
- let mut p=[0;206];p[36]=5;assert_eq!(progress(w,&p),4200);
+ let mut razor=[0;206];razor[36]=10;let gain=sustained(w,&razor).unwrap().score-sustained(w,&[0;206]).unwrap().score;assert!(gain>0);assert_eq!(preference(w,36,10),gain);
+ assert_eq!(preference(w,181,10),gain);
+ let mut p=[0;206];p[36]=5;assert_eq!(progress(w,&p),gain/2);
  p[36]=10;assert_eq!(progress(w,&p),0);
+}
+
+#[test]fn sharpening_cycle_rewards_razor_sharp_over_attack_l_on_hidden_stinger(){
+ let w=Weapon{raw:170,affinity:30,kind:6,sharp:[[20,14,6,24,14,2,0];3],elements:[(0,0);2]};
+ let mut current=[0;206];current[18]=20;current[70]=15;current[71]=10;
+ let mut razor=current;razor[18]=15;razor[36]=10;
+ let a=sustained(w,&current).unwrap();let b=sustained(w,&razor).unwrap();
+ assert!(b.weak_raw>a.weak_raw,"Razor Sharp must win the full white/blue cycle: {} vs {}",b.weak_raw,a.weak_raw);
+ close(a.weak_raw,(10.0*313.5+70.0*285.0)/88.0);
+ close(b.weak_raw,(20.0*305.25+140.0*277.5)/168.0);
+ close(metrics(w,&current).unwrap().weak_raw,313.5);
+ close(metrics(w,&razor).unwrap().weak_raw,305.25);
+}
+#[test]fn speed_sharpening_reduces_cycle_downtime_without_inflating_peak(){
+ let w=lance();let mut p=[0;206];p[34]=10;
+ assert!(sustained(w,&p).unwrap().weak_raw>sustained(w,&[0;206]).unwrap().weak_raw);
+ close(metrics(w,&p).unwrap().raw,metrics(w,&[0;206]).unwrap().raw);
 }

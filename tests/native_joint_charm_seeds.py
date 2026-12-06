@@ -26,7 +26,7 @@ def main():
  builder.write_text(builder.read_text()+r'''
 
 pub fn verify_joint_charm_seed_fixture(){
- let mut s=State::new();s.joint=true;s.joint_target=255;s.joint_count=1;s.joint_ready=true;
+ let mut s=State::new();s.joint=true;s.joint_target=255;s.joint_count=1;s.joint_ready=true;s.joint_seed.done=true;
  let node=player::equipped_weapon_node(player::snapshot()).unwrap();s.joint_nodes[0]=node as u16;
  assert!(apply_weapon(&mut s,node));assert_eq!(s.weapon_slots,0,"fixture must not borrow weapon slots");
  s.focus_task=s.focus_count+2;

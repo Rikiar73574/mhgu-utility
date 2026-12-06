@@ -322,3 +322,11 @@ fn recommendations_influence_order_without_changing_damage_values(){
  let mut custom=gs;custom.groups[77]=4;
  assert!(custom.recommendation_rank(&attack,rows.into_iter(),270_000)<custom.recommendation_rank(&focus,rows.into_iter(),243_000));
 }
+
+#[test]
+fn cleaner_tenderizer_charm_removes_hunger_charm_from_frontier(){
+ let charms=[(1,[(71,2),(121,-10)]),(3,[(71,5),(148,1)]),
+  (3,[(71,5),(18,3)]),(3,[(71,6),(121,-10)])];
+ let mut ids=[0;4];let n=charm_frontier(charms.len(),&mut ids,|i|charms[i]);
+ assert_eq!(&ids[..n],&[1,2,3],"remove strictly worse hunger charm; preserve secondary/point tradeoffs");
+}

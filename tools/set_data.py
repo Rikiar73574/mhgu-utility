@@ -50,12 +50,12 @@ def offense_components(native, active):
 
     Component identities and activation tiers come from the owned game. The
     allowlist describes the index's supported mechanics, not compound names.
-    Razor Sharp supports the fixed-contact sustained sharpness reference.
-    Conditional, draw/shot-specific and sharpening-uptime effects are absent.
+    Razor Sharp and Speed Sharpening support the sharpening-cycle index.
+    Conditional and draw/shot-specific damage effects are absent.
     """
     _, compounds = build(native)
     by_name = {name: (tree, threshold) for tree, threshold, name in active}
-    supported = {18, *range(27, 33), 35, 36, 39, 70, 71, 74, 75, 76}
+    supported = {18, *range(27, 33), 34, 35, 36, 39, 70, 71, 74, 75, 76}
 
     def leaves(name, trail=()):
         if name in trail:
@@ -230,11 +230,12 @@ def emit(db, catalog, game_dir):
         out.append(f'ArmorRecipe{{native:{list(native)},gate:{g},index:{index},material:{m},material_count:{count},slot:{slot},point_category:{category},point_count:{quantity}}},')
     rows = strings(game_dir / 'romfs/nativeNX/eng/table/skillData_eng.gmd')
     native = {rows[i]: ' '.join(rows[i+1].split()) for i in range(0,len(rows),2) if rows[i] and rows[i+1].strip()}
+    out.append('];')
     out += emit_offense_components(native, active)
     effects = descriptions(native)
     texts=[effects[name][1] for _,_,name in active]+[native.get(name,'') for _,_,name in active]
     blob,blocks,offsets=pack_blocks(texts);n=len(active)
-    out += ['];', '// Restartable packed captions; each lookup decodes at most two 32-KiB blocks.',
+    out += ['// Restartable packed captions; each lookup decodes at most two 32-KiB blocks.',
             'pub static EFFECTS:&[u32]=&'+str(offsets[:n])+';',
             'pub static NATIVE_EFFECTS:&[u32]=&'+str(offsets[n:])+';',
             'pub static SKILL_BLOCKS:&[u32]=&'+str(blocks)+';',
