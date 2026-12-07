@@ -287,13 +287,20 @@ fn start_joint_refinement(s:&mut State,mut seed:solver::Solution){
  if let Some(score)=bonus_score(s,&mut seed){let(capacity,_)=slots_for(s,&seed);s.bonus=solver::DecorationRefiner::new(seed,capacity,|j|data::DECO[(s.jewel_ids[j as usize]&0x7fff)as usize].slots,score);s.joint_work=0;}
  if s.bonus.is_none(){next_joint(s);}
 }
-fn damage_leaf(w:crate::set_offense::Weapon,tree:u8)->bool{match tree{18|34|35|36|70|71|75=>true,27..=31=>w.elements.iter().any(|&(t,v)|t==tree&&v>0),32|74=>w.elements.iter().any(|&(t,v)|(27..=31).contains(&t)&&v>0),39|76=>crate::set_offense::preference(w,tree,10)>0,_=>false}}
+fn damage_leaf(w:crate::set_offense::Weapon,tree:u8)->bool{match tree{18|35|36|70|71|75=>true,27..=31=>w.elements.iter().any(|&(t,v)|t==tree&&v>0),32|74=>w.elements.iter().any(|&(t,v)|(27..=31).contains(&t)&&v>0),39|76=>crate::set_offense::preference(w,tree,10)>0,_=>false}}
 fn damage_relevant(w:crate::set_offense::Weapon,tree:u8)->bool{damage_leaf(w,tree)||data::OFFENSE_COMPONENTS.iter().any(|&(source,leaf,_)|source==tree&&damage_leaf(w,leaf))}
 fn damage_preference(s:&State,id:usize)->u32{if s.goal_count!=0{return 0;}let Some(w)=s.offense else{return 0;};let a=&data::ACTIVATIONS[id];let mut points=[0;206];points[a.tree as usize]=i16::from(a.points);recommendation_gain(s,w,&points)}
 fn priority_key(s:&State,all:&skills::Totals,negative:u32,active:u32,tiers:u32)->[u32;6]{
  let old=s.priority.map_or_else(||{let k=skills::skill_rank(active,negative,tiers);[k[0],k[1],k[2],0,0,0]},|p|p.rank(all,data::ACTIVATIONS.iter().filter(|a|applicable(a.tree)).map(|a|(a.tree,a.points))));
  let Some(m)=damage_metrics(s,all)else{return old;};let damage=damage_index(s,all,m);
- s.priority.map_or([u32::MAX-damage,negative,u32::MAX-(m.raw.max(0.0)*1000.0)as u32,old[2],old[3],u32::MAX-active],|p|p.recommendation_rank(all,data::ACTIVATIONS.iter().filter(|a|applicable(a.tree)).map(|a|(a.tree,a.points)),damage))
+ let mut key=s.priority.map_or([u32::MAX-damage,negative,u32::MAX-(m.raw.max(0.0)*1000.0)as u32,old[2],old[3],u32::MAX-active],|p|p.recommendation_rank(all,data::ACTIVATIONS.iter().filter(|a|applicable(a.tree)).map(|a|(a.tree,a.points)),damage));
+ if let Some(window)=s.offense.and_then(|w|crate::set_offense::cycle(w,&all.points)){
+  // Damage first, then penalties and duration, then the user's skill buckets.
+  // Pack bounded contact count with penalties to keep cooperative state small.
+  if s.priority.is_some(){key.swap(1,2);}
+  key[1]=key[1].saturating_mul(65536).saturating_add(65535-(window.hits as u32).min(65535));
+ }
+ key
 }
 // Focused passes use the full-skill Pareto frontier. The exhaustive fallback
 // still visits every owned charm, including unusual wrapped/negative skill cases.
@@ -771,6 +778,15 @@ pub fn scroll_summary(down:bool){let s=mutable();s.skills=true;s.skill_row=if do
 pub fn focus_skill(index:usize){browse();refresh_summary();let s=mutable();s.skills=true;s.skill_row=index.min(s.skill_count.saturating_sub(1));}
 
 #[cfg(test)]mod automatic_regressions{
+ #[test]fn equal_damage_prefers_longer_sharpness_over_sharpening_convenience(){
+  let mut s=super::State::new();s.offense=Some(crate::set_offense::Weapon{raw:170,affinity:30,kind:6,sharp:[[0,0,0,0,14,2,0];3],elements:[(0,0);2]});s.priority=Some(crate::set_skills::PriorityProfile::new(6,0,0));
+  let mut fast=crate::set_skills::Totals{points:[0;206],present:[true;206]};fast.points[34]=10;
+  let mut long=crate::set_skills::Totals{points:[0;206],present:[true;206]};long.points[36]=10;
+  assert!(super::priority_key(&s,&long,0,1,10)<super::priority_key(&s,&fast,0,1,10));
+  fast.points[18]=20;
+  assert!(super::priority_key(&s,&fast,0,2,30)<super::priority_key(&s,&long,0,1,10),"actual damage stays first");
+ }
+
  #[test]fn recommendation_bucket_affects_automatic_ranking_and_seed_scan(){
   let mut local=super::State::new();let s=&mut local;s.goal_count=0;s.offense=Some(crate::set_offense::Weapon{raw:180,affinity:0,kind:0,sharp:[[0,0,0,0,10,0,0];3],elements:[(0,0);2]});
   let mut profile=crate::set_skills::PriorityProfile::new(0,0,0);profile.groups[2]=1;s.priority=Some(profile);

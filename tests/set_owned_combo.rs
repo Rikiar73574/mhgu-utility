@@ -47,6 +47,6 @@ fn owned_hayabusa_tenderizer_charm_combo_beats_attack_only_winner(){
  let peak=set_offense::metrics(weapon,&points).unwrap();let avg=set_offense::sustained(weapon,&points).unwrap();
  let mut old=[0;206];old[18]=20;old[71]=10;
  let old_peak=set_offense::metrics(weapon,&old).unwrap();let old_avg=set_offense::sustained(weapon,&old).unwrap();
- for (actual,expected) in [(peak.weak_raw,313.5),(avg.weak_raw,(10.0*313.5+70.0*285.0)/88.0),(old_peak.weak_raw,300.96),(old_avg.weak_raw,(10.0*300.96+70.0*273.6)/88.0)]{assert!((actual-expected).abs()<0.005,"{actual} != {expected}");}
+ for (actual,expected) in [(peak.weak_raw,313.5),(avg.weak_raw,(10.0*313.5+70.0*285.0)/80.0),(old_peak.weak_raw,300.96),(old_avg.weak_raw,(10.0*300.96+70.0*273.6)/80.0)]{assert!((actual-expected).abs()<0.005,"{actual} != {expected}");}
  assert!(avg.score>old_avg.score);
 }

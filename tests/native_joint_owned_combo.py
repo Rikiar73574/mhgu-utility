@@ -34,7 +34,7 @@ pub fn verify_joint_owned_combo(){
  let at=s.results[..s.count].iter().position(|v|v.as_ref()==Some(r)).unwrap();assert_eq!(s.result_weapons[at],high as u16);
  assert!(s.result_weapons[..s.count].iter().all(|&node|node!=low as u16),"10-socket seed published on zero-socket weapon");
  assert!(apply_weapon(&mut s,high));let r=s.results[at].unwrap();let(c,u)=slots_for(&s,&r);assert!((0..7).all(|i|u[i]<=c[i]));
- let m=crate::set_offense::sustained(s.offense.unwrap(),&evaluate(&s,&r).points).unwrap();assert!((m.weak_raw-(10.0*313.5+70.0*285.0)/88.0).abs()<0.005);
+ let m=crate::set_offense::sustained(s.offense.unwrap(),&evaluate(&s,&r).points).unwrap();assert!((m.weak_raw-(10.0*313.5+70.0*285.0)/80.0).abs()<0.005);
  println!("PASS: owned combo crosses all three thresholds; physical charm mapping and per-weapon capacity verified");
 }
 ''')

@@ -159,7 +159,8 @@ impl PriorityProfile {
             96|98|99|100|101=> (4,8), // Conditions are recommendations, never assumed uptime.
             85|86=> if matches!(self.weapon,2|6|7|9){(2,14)}else if self.weapon==0{(2,3)}else{(0,0)},
             42=> if known{(2,if self.weapon==0{18}else{8})}else{(0,0)},
-            34|37|43|44=> if melee{(2,8)}else{(0,0)},
+            34=> if melee{(1,1)}else{(0,0)}, // Sharpen during downtime; convenience only.
+            37|43|44=> if melee{(2,8)}else{(0,0)},
             45..=47=> if matches!(self.weapon,11|12){(2,12)}else{(0,0)},
             78..=80=> if matches!(self.weapon,3|13){(2,16)}else{(2,6)},
             87|88=> if matches!(self.weapon,4|5){(2,6)}else{(0,0)},
