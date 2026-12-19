@@ -114,10 +114,10 @@ fn result_sharpness(c:&Canvas,kind:u8,rows:&[[u8;7];3],points:&[i16;206]){
 }
 
 fn result(c:&Canvas){
- builder::refresh_summary();let s=builder::state();let Some(r)=s.results.get(s.result).filter(|_|s.result<s.count).and_then(|r|r.as_ref())else{c.paragraph(34.0,210.0,1195.0,s.status,TEXT,20.0,0,4);let mut progress=Text::new();let _=write!(progress,"{:.1} / 60s - {} steps - {}",s.search.elapsed,s.visited,builder::stage());c.text(35.0,325.0,progress.str(),MUTED,16.0);action_button(c,810.0,690.0,433.0,"Pause / continue search",18,0,0);return;};
+ builder::refresh_summary();let s=builder::state();let Some(r)=builder::displayed(s)else{c.paragraph(34.0,210.0,1195.0,s.status,TEXT,20.0,0,4);let mut progress=Text::new();let _=write!(progress,"{:.1} / 60s - {} steps - {}",s.search.elapsed,s.visited,builder::stage());c.text(35.0,325.0,progress.str(),MUTED,16.0);action_button(c,810.0,690.0,433.0,"Pause / continue search",18,0,0);return;};
  if !s.skills&&s.piece==7{c.rect(59.0,125.0,1025.0,27.0,0xff274653);}
- let mut head=Text::new();let _=write!(head,"Build {} / {}   {} active skills   {:.1} / 60s",s.result+1,s.count,s.active_count,s.search.elapsed);prompt(c,6,30.0,125.0);c.text(63.0,129.0,head.str(),CYAN,21.0);
- c.hit(28.0,124.0,32.0,32.0,Action::BuilderResult(s.result.saturating_sub(1)));c.hit(1160.0,124.0,85.0,32.0,Action::BuilderResult((s.result+1).min(s.count-1)));
+ let mut head=Text::new();let _=write!(head,"Build {} / {}   {} active skills   {:.1} / 60s",s.result+1,builder::page_count(),s.active_count,s.search.elapsed);prompt(c,6,30.0,125.0);c.text(63.0,129.0,head.str(),CYAN,21.0);
+ c.hit(28.0,124.0,32.0,32.0,Action::BuilderResult(s.result.saturating_sub(1)));c.hit(1160.0,124.0,85.0,32.0,Action::BuilderResult((s.result+1).min(builder::page_count()-1)));
  prompt(c,7,1188.0,125.0);let mut progress=Text::new();if let Some((visited,total))=builder::weapon_search_progress(){let _=write!(progress,"{} - {} / {} weapons - {} steps",s.status,visited,total,s.visited);}else{let _=write!(progress,"{}   {} steps   {} / 5 {}",s.status,s.visited,s.search.variations,if builder::automatic_damage(){"damage variations"}else{"skill variations"});}c.text(34.0,154.0,progress.str(),MUTED,11.0);let(capacity,used)=builder::slots();c.card(28.0,167.0,500.0,487.0,false);c.card(545.0,167.0,701.0,487.0,false);
  c.text(42.0,174.0,"Pieces, sockets & jewels",GOLD,17.0);c.text(563.0,174.0,"Build status",GOLD,17.0);
  let mut defense=0;let mut missing=0;
@@ -153,7 +153,7 @@ fn result(c:&Canvas){
    text=Text::new();let _=write!(text,"Peak EFR: {:.1} normal / {:.1} weak",e.efr,e.weak_efr);c.text(563.0,230.0,text.str(),GOLD,14.0);
    let sustained=s.offense.and_then(|weapon|crate::set_offense::sustained(weapon,&s.totals.points));
    if let Some(avg)=sustained.filter(|_|w.kind<11){text=Text::new();let _=write!(text,"White+blue avg: {:.1} normal / {:.1} weak",avg.raw,avg.weak_raw);c.text(563.0,253.0,text.str(),GOLD,14.0);}
-   if let(Some(avg),Some(base),Some(peak))=(sustained,s.equipped_average,s.equipped_metrics){if base.weak_raw>0.0&&peak.weak_raw>0.0{text=Text::new();let _=write!(text,"vs equipped: peak {:+.1}% / average {:+.1}%",(e.weak_efr/peak.weak_raw-1.0)*100.0,(avg.weak_raw/base.weak_raw-1.0)*100.0);c.text(563.0,277.0,text.str(),if avg.weak_raw>=base.weak_raw{0xff9ecfb6}else{0xff8888ee},12.0);}}
+   if let(Some(avg),Some(base))=(sustained,s.equipped_average){if base.raw>0.0&&base.weak_raw>0.0{text=Text::new();let _=write!(text,"White+blue vs equipped: normal {:+.1}% / weak {:+.1}%",(avg.raw/base.raw-1.0)*100.0,(avg.weak_raw/base.weak_raw-1.0)*100.0);c.text(563.0,277.0,text.str(),if avg.weak_raw>=base.weak_raw{0xff9ecfb6}else{0xff8888ee},12.0);}}
    text=Text::new();let _=write!(text,"Affinity on weak points: {}%",e.weak_affinity);c.text(563.0,300.0,text.str(),MUTED,11.0);
    let mut element_y=324.0;
    for &(key,value)in crate::weapon_data::WEAPONS[node].stats{let tree=match key{"Fire"=>27,"Water"=>28,"Thunder"=>29,"Ice"=>30,"Dragon"=>31,_=>continue};let Some(base)=value.parse::<u16>().ok().filter(|&v|v>0)else{continue;};
@@ -211,9 +211,9 @@ fn settings(c:&Canvas){
   for(i,&group)in prefs.order.iter().enumerate(){let y=263.0+i as f32*106.0;let n=bench::group_skills(group,&mut rows);c.card(32.0,y,1212.0,92.0,i==s.row);let mut name=Text::new();let _=write!(name,"Priority {}",i+1);c.text(53.0,y+14.0,name.str(),GOLD,23.0);let mut preview=Text::new();for &tree in rows[..n.min(5)].iter(){if !preview.str().is_empty(){let _=write!(preview,", ");}let _=write!(preview,"{}",data::TREE_NAMES[tree as usize]);}c.paragraph(54.0,y+49.0,960.0,preview.str(),MUTED,16.0,0,1);let mut count=Text::new();let _=write!(count,"{} skills",n);c.text(1090.0,y+19.0,count.str(),MUTED,17.0);if i==s.row{prompt(c,3,1195.0,y+14.0);}c.hit(32.0,y,1212.0,92.0,Action::Workbench(23,i));}
  }else if s.nav.requirements{
   c.text(35.0,174.0,"Requirements",CYAN,25.0);c.text(35.0,215.0,"Automatic follows your character. Overrides change the search, not your save.",MUTED,17.0);
-  for row in 0..4{let mut value=Text::new();match row{0=>{if prefs.village==255{let _=write!(value,"Automatic");}else{let _=write!(value,"{} stars",prefs.village);}},1=>{if prefs.hub==255{let _=write!(value,"Automatic");}else if prefs.hub>=8{let _=write!(value,"G {} stars",prefs.hub-7);}else{let _=write!(value,"{} stars",prefs.hub);}},2=>{},_=>{if s.slots_override<0{let _=write!(value,"Automatic ({} sockets)",bench::slots());}else{let _=write!(value,"{} sockets",bench::slots());}}}
-   let y=265.0+row as f32*89.0;setting_row(c,y,["Village stars","Hub stars","Owned armor only","Weapon slots"][row],value.str(),row,row==s.row,row!=2);
-   if row==2{c.frame(1,1180.0,y+18.0,34.0,34.0,if prefs.owned_only{GOLD}else{EDGE});if prefs.owned_only{c.line(1187.0,y+34.0,1195.0,y+43.0,GOLD);c.line(1195.0,y+43.0,1209.0,y+25.0,GOLD);}}
+  for row in 0..5{let mut value=Text::new();match row{0=>{if prefs.village==255{let _=write!(value,"Automatic");}else{let _=write!(value,"{} stars",prefs.village);}},1=>{if prefs.hub==255{let _=write!(value,"Automatic");}else if prefs.hub>=8{let _=write!(value,"G {} stars",prefs.hub-7);}else{let _=write!(value,"{} stars",prefs.hub);}},2|4=>{},_=>{if s.slots_override<0{let _=write!(value,"Automatic ({} sockets)",bench::slots());}else{let _=write!(value,"{} sockets",bench::slots());}}}
+   let y=265.0+row as f32*76.0;setting_row(c,y,["Village stars","Hub stars","Owned armor only","Weapon slots","Exclude Advanced quests"][row],value.str(),row,row==s.row,row!=2&&row!=4);
+   if row==2||row==4{let checked=if row==2{prefs.owned_only}else{prefs.exclude_advanced};c.frame(1,1180.0,y+18.0,34.0,34.0,if checked{GOLD}else{EDGE});if checked{c.line(1187.0,y+34.0,1195.0,y+43.0,GOLD);c.line(1195.0,y+43.0,1209.0,y+25.0,GOLD);}}
   }
   c.paragraph(40.0,650.0,1170.0,"Star overrides are for planning: special quest and recipe unlocks still need checking. Set both star fields to Automatic to use your character's current unlocks throughout.",MUTED,15.0,0,3);
  }else{

@@ -81,7 +81,7 @@ pub fn weapon_target_name(target:u8)->&'static str{WEAPON_TARGETS.iter().find(|&
  pub fn reset(){if saved::set_preferences(saved::Preferences::new()){let s=mutable();s.slots_override=-1;s.notice="Set Builder settings reset.";}else{mutable().notice="Settings save failed; previous settings retained.";}}
  pub fn setting(row:usize){
   if state().nav.priorities{open_group(row);}
-  else if state().nav.requirements{if row==2{let mut p=saved::preferences();p.owned_only=!p.owned_only;save_preferences(p);}else if row<4{open_dropdown(row as u8);}}
+  else if state().nav.requirements{if row==2||row==4{let mut p=saved::preferences();if row==2{p.owned_only=!p.owned_only;}else{p.exclude_advanced=!p.exclude_advanced;}save_preferences(p);}else if row<4{open_dropdown(row as u8);}}
   else{match row{0=>open_section(false),1=>open_section(true),_=>reset()}}
  }
  pub fn open_group(row:usize){if row<4{let s=mutable();s.nav.group=Some(saved::preferences().order[row]);s.row=0;}}
@@ -103,7 +103,7 @@ pub fn weapon_target_name(target:u8)->&'static str{WEAPON_TARGETS.iter().find(|&
   if state().nav.renaming{if p&1!=0{rename_finish(u);}return true;}
   if state().comparing{return true;}
   match state().nav.screen{
-   Screen::Settings=>{let group=state().nav.group;let mut rows=[0;206];let n=group.map_or(if state().nav.requirements||state().nav.priorities{4}else{3},|g|group_skills(g,&mut rows));
+   Screen::Settings=>{let group=state().nav.group;let mut rows=[0;206];let n=group.map_or(if state().nav.requirements{5}else if state().nav.priorities{4}else{3},|g|group_skills(g,&mut rows));
     if p&(1<<15)!=0{mutable().row=(state().row+1).min(n.saturating_sub(1));}if p&(1<<13)!=0{mutable().row=state().row.saturating_sub(1);}
     if group.is_some(){if p&1!=0{open_dropdown(4);}}
     else{if p&1!=0{setting(state().row);}}true},

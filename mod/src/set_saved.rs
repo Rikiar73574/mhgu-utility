@@ -13,6 +13,7 @@ pub struct Preferences {
     pub village: u8,
     pub hub: u8,
     pub owned_only: bool,
+    pub exclude_advanced: bool,
     pub suggest_weapons: bool,
     pub weapon_target: u8,
     pub order: [u8; 4],
@@ -25,6 +26,7 @@ impl Preferences {
             village: 255,
             hub: 255,
             owned_only: false,
+            exclude_advanced: true,
             suggest_weapons: false,
             weapon_target: 0,
             order: [0, 1, 2, 3],
@@ -239,6 +241,7 @@ pub fn encode<'a>(s: &Store, bytes: &'a mut [u8]) -> Result<&'a str, Error> {
         writeln!(w, "village={}", s.preferences.village)?;
         writeln!(w, "hub={}", s.preferences.hub)?;
         writeln!(w, "owned_only={}", s.preferences.owned_only as u8)?;
+        if !s.preferences.exclude_advanced { writeln!(w, "exclude_advanced=0")?; }
         writeln!(w, "suggest_weapons={}", s.preferences.suggest_weapons as u8)?;
         writeln!(w, "weapon_target={}", s.preferences.weapon_target)?;
         list(&mut w, "order", &s.preferences.order)?;
@@ -328,6 +331,11 @@ pub fn parse(text: &str) -> Result<Store, Error> {
         _ => return Err(Error::Invalid),
     };
     if version==HEADER{
+        match lines.clone().next() {
+            Some("exclude_advanced=0") => { lines.next(); s.preferences.exclude_advanced=false; }
+            Some("exclude_silver=1") => { lines.next(); } // Retired monster filter
+            _ => {}
+        }
         s.preferences.suggest_weapons=match field(&mut lines,"suggest_weapons")?{"0"=>false,"1"=>true,_=>return Err(Error::Invalid)};
         s.preferences.weapon_target=number(field(&mut lines,"weapon_target")?)?;
     }
