@@ -2,7 +2,7 @@
 from PIL import Image,ImageOps
 NAMES=('icon_armor_head','icon_armor_body','icon_armor_arms','icon_armor_waist','icon_armor_legs','icon_talisman')
 def prepare(key,image,default=24):
- size=40 if key in NAMES else default
+ size=40 if key in NAMES and default==24 else default
  im=ImageOps.contain(image.convert('RGBA'),(size,size),Image.Resampling.LANCZOS)
  canvas=Image.new('RGBA',(size,size));canvas.alpha_composite(im,((size-im.width)//2,(size-im.height)//2));return canvas
 

@@ -1,10 +1,11 @@
+#[path="weapon_outline_view.rs"]mod weapon_outline;
 #[path="set_builder_view.rs"]mod workbench;
 #[path="charm_settings_view.rs"]mod charm_settings;
 use super::{Ui,Text,catalog,world};
 use core::{fmt::Write,cell::Cell};
 use super::desktop::{self,Action};
 use forge::{imgui,sys::imgui::ImVec2};
-const BG:u32=0xff16120e;const PANEL:u32=0xff181614;const EDGE:u32=0xff62584b;const CYAN:u32=0xff65d7f2;const TEXT:u32=0xffe3eff6;const MUTED:u32=0xffb5c4ce;const GOLD:u32=0xff46d8f2;
+use crate::ui_theme::{BG,PANEL,EDGE,CYAN,TEXT,MUTED,GOLD};
 struct Canvas{desktop:bool,d:imgui::DrawList,f:*mut forge::sys::imgui::ImFont,s:f32,x:f32,y:f32,click:Option<(f32,f32)>,action:Cell<Action>}
 impl Canvas{
  fn hit(&self,x:f32,y:f32,w:f32,h:f32,a:Action){if let Some((mx,my))=self.click{let p=self.v(x,y);if mx>=p.x&&mx<p.x+w*self.s&&my>=p.y&&my<p.y+h*self.s{self.action.set(a);}}}
@@ -13,7 +14,11 @@ impl Canvas{
  fn rect(&self,x:f32,y:f32,w:f32,h:f32,c:u32){self.d.add_rect_filled(self.v(x,y),self.v(x+w,y+h),c,1.0*self.s);}
  // The paper-doll cutout uses adjoining opaque fills. Rounded/antialiased
  // edges leave hairline seams where those backgrounds meet at UI scales.
- fn background(&self,x:f32,y:f32,w:f32,h:f32){let snap=|v:f32|((v+if v<0.0{-0.5}else{0.5})as i32)as f32;let a=self.v(x,y);let b=self.v(x+w,y+h);self.d.add_rect_filled(ImVec2{x:snap(a.x),y:snap(a.y)},ImVec2{x:snap(b.x),y:snap(b.y)},BG,0.0);}
+ fn background(&self,x:f32,y:f32,w:f32,h:f32){let p=self.v(x,y);super::game_ui::background(&self.d,[p.x,p.y,w*self.s,h*self.s],crate::ui_theme::texture([x,y,w,h],[1280.0,800.0]));}
+ fn band(&self,x:f32,y:f32,w:f32,h:f32){let p=self.v(x,y);super::game_ui::title(&self.d,[p.x,p.y,w*self.s,h*self.s]);}
+ fn centered(&self,rect:[f32;4],text:&str,color:u32,size:f32){let p=crate::ui_theme::center(rect,super::game_ui::width(size,text),size);self.text(p[0],p[1],text,color,size);}
+ fn logo(&self,x:f32,y:f32,size:f32){let p=self.v(x,y);super::game_ui::book(&self.d,[p.x,p.y,size*self.s,size*self.s]);}
+
  fn heading(&self,x:f32,y:f32,t:&str,size:f32){super::game_ui::heading(&self.d,size*self.s,self.v(x,y),t);}
  fn line(&self,x:f32,y:f32,x2:f32,y2:f32,c:u32){self.d.add_line(self.v(x,y),self.v(x2,y2),c,self.s);}
  fn text(&self,x:f32,y:f32,t:&str,c:u32,size:f32){super::game_ui::text(&self.d,self.f,size*self.s,self.v(x,y),c,t);}
@@ -26,13 +31,14 @@ impl Canvas{
  }
  fn hint(&self,x:f32,y:f32,t:&str,c:u32,size:f32){if self.desktop{let translated=desktop::prompt(t);self.text(x,y,translated.str(),c,size);}else{let mut cursor=x;super::hint_tokens::visit(t,|part|match part{super::hint_tokens::Piece::Text(s)=>{self.text(cursor,y,s,c,size);cursor+=super::game_ui::width(size,s);},super::hint_tokens::Piece::Glyph(key)=>cursor+=self.prompt(key,cursor,y-3.0,size*1.35)});}}
  fn frame(&self,id:usize,x:f32,y:f32,w:f32,h:f32,color:u32){let p=self.v(x,y);super::game_ui::frame(&self.d,id,[p.x,p.y,w*self.s,h*self.s],color,self.s);}
- fn card(&self,x:f32,y:f32,w:f32,h:f32,selected:bool){self.rect(x,y,w,h,if selected{0xff274653}else{PANEL});self.frame(1,x,y,w,h,if selected{GOLD}else{0xffb5b0a5});}
+ fn card(&self,x:f32,y:f32,w:f32,h:f32,selected:bool){self.rect(x,y,w,h,if selected{crate::ui_theme::SELECTED}else{PANEL});self.frame(1,x,y,w,h,if selected{GOLD}else{0xffb5b0a5});}
  fn button(&self,index:usize,x:f32,y:f32,label:&str){if self.desktop{let mut t=Text::new();let _=write!(t,"{}  {}",["F9","Ctrl+F","Esc","Enter"][index],label);self.text(x,y+2.0,t.str(),TEXT,17.0);return;}let p=self.v(x,y);super::game_ui::button(&self.d,index,[p.x,p.y,23.0*self.s,23.0*self.s]);self.text(x+31.0,y+2.0,label,TEXT,17.0);}
  fn clip(&self,x:f32,y:f32,w:f32,h:f32){self.d.push_clip_rect(self.v(x,y),self.v(x+w,y+h),true);}
  fn endclip(&self){self.d.pop_clip_rect();}
  fn sprite(&self,id:usize,x:f32,y:f32,size:f32){let pos=self.v(x,y);super::ui_art::compendium_sprite_preview(id as u32,pos.x,pos.y,size*self.s,size*self.s);}
 
- fn icon(&self,kind:usize,x:f32,y:f32,size:f32){let p=world::ICONS[kind];let cell=size/24.0;for row in 0..24{let mut col=0;while col<24{let color=p[row*24+col];let mut end=col+1;while end<24&&p[row*24+end]==color{end+=1;}if color>>24>0{self.d.add_rect_filled(self.v(x+col as f32*cell,y+row as f32*cell),self.v(x+end as f32*cell,y+(row+1) as f32*cell),color,0.0);}col=end;}}}
+ fn icon(&self,kind:usize,x:f32,y:f32,size:f32){if let Some(&id)=super::ui_pixels::WEAPON_ICONS.get(kind){self.sprite(id,x,y,size);}}
+
 }
 pub(super) fn draw(u:&mut Ui){
  let size=imgui::get_io().DisplaySize;let s=(size.x/1440.0).min(size.y/900.0)*0.85*u.scale as f32/100.0;if s<=0.0{return;}
@@ -45,23 +51,67 @@ pub(super) fn draw(u:&mut Ui){
  let model=super::armor::active(u)&&!u.typing&&super::armor_preview::request(super::armor::index(u),[left[0],left[1],right[0],right[1]]);
  if model{c.background(0.0,0.0,218.0,800.0);c.background(218.0,0.0,300.0,218.0);c.background(218.0,630.0,300.0,170.0);c.background(518.0,0.0,762.0,800.0);}else{c.background(0.0,0.0,1280.0,800.0);}
  c.frame(0,0.0,0.0,1280.0,800.0,u32::MAX);
- let title=c.v(8.0,6.0);super::game_ui::title(&c.d,[title.x,title.y,1264.0*s,39.0*s]);
- c.heading(25.0,14.0,"MHGU Utility",22.0);
- c.text(1000.0,18.0,"Prev",MUTED,13.0);c.hit(990.0,5.0,60.0,35.0,Action::Page(false));c.text(1061.0,18.0,"Next",MUTED,13.0);c.hit(1051.0,5.0,60.0,35.0,Action::Page(true));
- let back=c.prompt(2,1150.0,11.0,24.0);c.text(1150.0+back,17.0,"Back",MUTED,15.0);c.hit(1144.0,5.0,100.0,35.0,Action::Back);
- c.line(190.0,51.0,190.0,748.0,EDGE);c.text(18.0,70.0,"Navigation",MUTED,14.0);
- for(i,name)in["Items","Weapons","Locations","Wishlist","Armor","Set Builder","Charm Sniper"].iter().enumerate(){let y=108.0+i as f32*55.0;c.hit(10.0,y-9.0,170.0,44.0,Action::Tab(i));if i==u.tab as usize{c.card(10.0,y-9.0,170.0,44.0,true);for row in 0..5{let width=(5-row)as f32;c.rect(20.0,y+6.0+row as f32, width,1.0,GOLD);c.rect(20.0,y+6.0-row as f32,width,1.0,GOLD);}}c.text(38.0,y,name,if i==u.tab as usize{GOLD}else{TEXT},20.0);}
- c.hint(18.0,493.0,"LB / RB",CYAN,16.0);c.text(18.0,518.0,"Switch section",MUTED,14.0);c.button(3,18.0,656.0,"Select");c.button(2,18.0,685.0,"Back");if u.tab<5{c.button(1,18.0,714.0,"Search");}
+ navigation(&c,u);
+ context_list(&c,u);
  let mut t=Text::new();let _=write!(t,"{}",if u.builder&&u.detail==usize::MAX{"Set Builder"}else if super::item::active(u){"Item sources"}else if super::armor::active(u){"Armor"}else if super::weapon::active(u){"Weapon details"}else{["Item list","Weapon trees","Locations","Wishlist","Armor","Set Builder","Charm Sniper"][u.tab as usize]});c.text(211.0,62.0,t.str(),CYAN,23.0);
  if u.tab<5{let mut q=Text::new();if u.len==0&&!u.typing&&!u.pc_search{let _=write!(q,"Type to search...");}else{if u.pc_search{let cursor=u.editor.cursor.min(u.len);let _=write!(q,"Search: {}|{}",core::str::from_utf8(&u.query[..cursor]).unwrap_or(""),core::str::from_utf8(&u.query[cursor..u.len]).unwrap_or(""));}else{let _=write!(q,"Search: {}{}",core::str::from_utf8(&u.query[..u.len]).unwrap_or(""),if u.typing{"_"}else{""});}}c.card(735.0,55.0,522.0,38.0,u.pc_search);c.hit(735.0,55.0,522.0,38.0,Action::Search);c.clip(744.0,58.0,502.0,30.0);let caret=if u.pc_search{super::game_ui::width(17.0,"Search: ")+super::game_ui::width(17.0,core::str::from_utf8(&u.query[..u.editor.cursor.min(u.len)]).unwrap_or(""))}else{0.0};let offset=(caret-475.0).max(0.0);if u.pc_search{let(l,r)=u.editor.selection();if l<r{let start=super::game_ui::width(17.0,"Search: ")+super::game_ui::width(17.0,core::str::from_utf8(&u.query[..l]).unwrap_or(""))+if u.editor.cursor==l{super::game_ui::width(17.0,"|")}else{0.0};let width=super::game_ui::width(17.0,core::str::from_utf8(&u.query[l..r]).unwrap_or(""));c.rect(748.0+start-offset,62.0,width,23.0,0xff795e37);}}c.text(748.0-offset,64.0,q.str(),MUTED,17.0);c.endclip();}
- if u.tab==4&&!u.builder{for(i,label)in ["All","LR","HR","GR"].iter().enumerate(){let x=430.0+i as f32*69.0;c.card(x,57.0,61.0,34.0,u.armor_rank==i as i8-1);c.text(x+12.0,64.0,label,TEXT,18.0);c.hit(x,57.0,61.0,34.0,Action::ArmorRank(i as i8-1));}}
- if u.tab==2{for(i,rank)in["LR","HR","GR"].iter().enumerate(){let x=465.0+i as f32*75.0;c.card(x,57.0,64.0,34.0,i==u.rank as usize);c.hit(x,57.0,64.0,34.0,Action::Rank(i));c.text(x+18.0,64.0,rank,if i==u.rank as usize{CYAN}else{TEXT},18.0);}}
+ if u.tab==4&&!u.builder{for(i,label)in ["All","LR","HR","GR"].iter().enumerate(){let x=430.0+i as f32*69.0;c.card(x,57.0,61.0,34.0,u.armor_rank==i as i8-1);c.centered([x,57.0,61.0,34.0],label,TEXT,18.0);c.hit(x,57.0,61.0,34.0,Action::ArmorRank(i as i8-1));}}
+ if u.tab==2{for(i,rank)in["LR","HR","GR"].iter().enumerate(){let x=465.0+i as f32*75.0;c.card(x,57.0,64.0,34.0,i==u.rank as usize);c.hit(x,57.0,64.0,34.0,Action::Rank(i));c.centered([x,57.0,64.0,34.0],rank,if i==u.rank as usize{CYAN}else{TEXT},18.0);}}
  c.line(205.0,105.0,1264.0,105.0,EDGE);c.clip(205.0,110.0,1059.0,635.0);
  if u.typing{keyboard(&c,u);}else if u.detail!=usize::MAX{details(&c,u);}else if u.tab==1&&u.weapon>=0{tree(&c,u);}else if u.tab==2&&u.location>=0{gather(&c,u);}else if u.tab==1||u.tab==2{grid(&c,u);}else if u.tab==3&&u.planner{quest_plan(&c);}else if u.tab==3{wishlist_view(&c,u);}else if u.tab==4{armor_list(&c,u);}else if u.tab==5{builder_entry(&c);}else if u.tab==6{charm_settings::draw(&c);}else if u.tab==0&&u.item_category<0&&u.len==0{item_categories(&c,u);}else{items(&c,u);}
- c.endclip();c.line(0.0,755.0,1280.0,755.0,EDGE);
- c.hint(210.0,768.0,if u.tab==6{"Up / Down: select   B: edit / save   X: enable   Y: add   LT / RT: tier   A: back"}else if u.tab==5&&!u.builder{"B: open Set Builder     LB / RB: switch section"}else if u.pc_search{"Type: search     Up / Down: results     Left / Right: caret     Ctrl+A: all"}else if u.builder&&u.detail==usize::MAX{if super::set_builder::state().effect.is_some(){"Up / Down: scroll     Left / Right: page     A: back"}else if super::set_builder::state().skills{"Up / Down: skill     Left / Right: page     B: full effect     A: build"}else if super::set_builder::state().show_results{"Left / Right: build   Up / Down: piece   B: details   R3: wishlist   Y: pause"}else{"Up / Down: skill   B: select   L3: full effect   Y: search   A: back"}}else if super::armor::active(u)&&u.armor_overview{"Left / Right: overview / piece     Up / Down: skill     R3: add set"}else if super::armor::active(u){"Left / Right: set piece     Up / Down: material     B: sources     R3: piece     Y: add set"}else if u.tab==4&&u.detail==usize::MAX{"D-pad: armor     Y: hunter type     L3: gender     LT / RT: rank     B: details"}else if super::item::active(u){"Left / Right: source     Up / Down: rows     B: ingredient sources     A: back"}else if super::weapon::active(u){if u.tree_focus{"D-pad: navigate tree     B: materials     A: weapon tree"}else if u.link==usize::MAX{"Left / Right: recipe     Up: tree     Down: materials"}else{"Up / Down: material     B: item sources     A: miniature tree"}}else if super::weapon::controls(u){"Up / Down: link     B: open     A: back"}else if u.tab==2&&u.location>=0{"Left / Right: zone     LT / RT: LR / HR / GR     B: item details"}else if u.tab==2{"D-pad: location     LT / RT: LR / HR / GR     B: browse zones"}else if u.tab==1&&u.weapon>=0{"Up / Down: column     Left / Right: upgrades     LT / RT: family     B: details"}else if u.planner&&super::quest::state().group!=usize::MAX{"Up / Down: eligible material     B: sources     A: quest route"}else if u.planner&&super::quest::selected_quest().is_none(){"Up / Down: requirements     Y: refresh     A: wishlist"}else if u.planner{"Left / Right: quest     Up / Down: material     B: sources     Y: refresh     A: wishlist"}else{"D-pad / left stick: navigate     Right stick: scroll details"},TEXT,16.0);
+ c.endclip();c.band(7.0,755.0,1266.0,38.0);
+ c.hint(210.0,768.0,if u.tab==6{"Up / Down: select   B: edit / save   X: enable   Y: add   LT / RT: tier   A: back"}else if u.tab==5&&!u.builder{"B: open Set Builder     LB / RB: switch section"}else if u.pc_search{"Type: search     Up / Down: results     Left / Right: caret     Ctrl+A: all"}else if u.builder&&u.detail==usize::MAX{if super::set_builder::state().effect.is_some(){"Up / Down: scroll     Left / Right: page     A: back"}else if super::set_builder::state().skills{"Up / Down: skill     Left / Right: page     B: full effect     A: build"}else if super::set_builder::state().show_results{"Left / Right: build   Up / Down: piece   B: details   R3: wishlist   Y: pause"}else{"Up / Down: skill   B: select   L3: full effect   Y: search   A: back"}}else if super::armor::active(u)&&u.armor_overview{"Left / Right: overview / piece     Up / Down: skill     R3: add set"}else if super::armor::active(u){"Left / Right: set piece     Up / Down: material     B: sources     R3: piece     Y: add set"}else if u.tab==4&&u.detail==usize::MAX{"D-pad: armor     Y: hunter type     L3: gender     LT / RT: rank     B: details"}else if super::item::active(u){"Left / Right: group     Up / Down: rows     LT / RT: rank     B: sources     A: back"}else if super::weapon::active(u){if u.tree_focus{"D-pad: navigate tree     B: materials     A: weapon tree"}else if u.link==usize::MAX{"Left / Right: recipe     Up: tree     Down: materials"}else{"Up / Down: material     B: item sources     A: miniature tree"}}else if super::weapon::controls(u){"Up / Down: link     B: open     A: back"}else if u.tab==2&&u.location>=0{"Left / Right: zone     LT / RT: LR / HR / GR     B: item details"}else if u.tab==2{"D-pad: location     LT / RT: LR / HR / GR     B: browse zones"}else if u.tab==1&&u.weapon>=0{"D-pad: tree     Y: expand / overview     LT / RT: family     B: details"}else if u.planner&&super::quest::state().group!=usize::MAX{"Up / Down: eligible material     B: sources     A: quest route"}else if u.planner&&super::quest::selected_quest().is_none(){"Up / Down: requirements     Y: refresh     A: wishlist"}else if u.planner{"Left / Right: quest     Up / Down: material     B: sources     Y: refresh     A: wishlist"}else{"D-pad / left stick: navigate     Right stick: scroll details"},TEXT,16.0);
  c.hint(18.0,770.0,"F6 / Start + Left",CYAN,14.0);
  desktop::apply(u,c.action.get());
+}
+fn navigation(c:&Canvas,u:&Ui){
+ c.band(7.0,5.0,1266.0,46.0);
+ if !c.desktop{c.prompt(4,17.0,15.0,24.0);}
+ let mut x=if c.desktop{18.0}else{56.0};
+ for(i,label)in ["Items","Weapons","Locations","Wishlist","Armor","Set Builder","Charm Sniper"].iter().enumerate(){
+  let rect=crate::ui_theme::tab(x,super::game_ui::width(17.0,label));let[tx,ty,w,h]=rect;
+  if i==u.tab as usize{c.rect(tx,ty,w,h,0xff2c2167);c.frame(1,tx,ty,w,h,GOLD);}
+  c.centered(rect,label,if i==u.tab as usize{GOLD}else{TEXT},17.0);c.hit(tx,ty,w,h,Action::Tab(i));x+=w+8.0;
+ }
+ if !c.desktop{c.prompt(5,x+4.0,15.0,24.0);}
+ c.logo(1231.0,11.0,30.0);
+}
+fn context_list(c:&Canvas,u:&Ui){
+ c.card(10.0,57.0,180.0,688.0,false);c.rect(15.0,62.0,170.0,34.0,0xff2c2167);
+ let title=if super::item::active(u)&&u.tab!=0{"Sources"}else if u.tab==1&&u.weapon>=0{"Weapon families"}else{["Item list","Weapon list","Areas","Wishlist","Armor list","Set Builder","Charm tiers"][u.tab as usize]};
+ c.centered([15.0,62.0,170.0,34.0],title,GOLD,16.0);
+ let row=|i:usize,label:&str,selected:bool,action:Action|{let y=106.0+i as f32*36.0;if selected{c.rect(17.0,y,166.0,32.0,crate::ui_theme::SELECTED);}c.clip(23.0,y,154.0,32.0);c.text(25.0,y+8.0,label,TEXT,14.0);c.endclip();c.hit(17.0,y,166.0,32.0,action);};
+ if super::item::active(u)&&u.tab!=0{
+  let groups=&super::item_data::ITEMS[u.detail].groups;let start=u.link/14*14;
+  for(i,g)in groups.iter().enumerate().skip(start).take(14){row(i-start,g.name,i==u.link,Action::ItemGroup(i));}
+ }else if u.tab==0&&u.item_category<0&&u.len==0{
+  for(i,label)in super::item_data::CATEGORIES.iter().enumerate().take(14){row(i,label,i==u.selected,Action::Select(i));}
+ }else if u.tab==0{
+  let selected=if super::item::active(u){u.results[..u.count].iter().position(|&id|id as usize==u.detail).unwrap_or(u.selected)}else{u.selected};let start=selected/14*14;
+  for(i,&id)in u.results[..u.count].iter().enumerate().skip(start).take(14){row(i-start,catalog::ENTRIES[id as usize].name,i==selected,Action::Entry(id as usize));}
+ }else if u.tab==1{
+  if u.weapon<0{for(i,&id)in u.results[..u.count].iter().enumerate().take(14){row(i,world::CLASSES[id as usize],i==u.selected,Action::Select(i));}}
+  else if u.count>0{let selected=if super::weapon::active(u){u.detail_node}else{u.results[u.selected]as usize};let current=super::layout::root(selected);let mut selected_family=0;let mut family=0;let mut last=usize::MAX;
+   for &id in &u.results[..u.count]{let root=super::layout::root(id as usize);if root!=last{if root==current{selected_family=family;}family+=1;last=root;}}
+   let start=selected_family/14*14;let mut family=0;let mut last=usize::MAX;
+   for(i,&id)in u.results[..u.count].iter().enumerate(){let root=super::layout::root(id as usize);if root==last{continue;}last=root;if family>=start&&family<start+14{row(family-start,world::TREE[root].name,root==current,Action::TreeFamily(i));}family+=1;}
+  }
+ }else if u.tab==2&&u.location>=0{
+  for(i,&area)in u.zones[..u.zone_count].iter().enumerate().take(14){let mut label=Text::new();let _=write!(label,"Area {}",area);row(i,label.str(),i==u.zone,Action::Zone(i));}
+ }else if u.tab==2{
+  for(i,&id)in u.results[..u.count].iter().enumerate().take(14){row(i,world::LOCATIONS[id as usize].name,i==u.selected,Action::Select(i));}
+ }else if u.tab==4&&u.armor_slot==-1&&u.len==0{
+  for(i,label)in ["Armor sets","Head","Chest","Arms","Waist","Legs"].iter().enumerate(){row(i,label,i==u.selected,Action::Select(i));}
+ }else if u.tab==4{
+  let selected=if super::armor::active(u){u.results[..u.count].iter().position(|&id|id as usize==super::armor::index(u)).unwrap_or(u.selected)}else{u.selected};let start=selected/14*14;
+  for(i,&id)in u.results[..u.count].iter().enumerate().skip(start).take(14){let a=&super::armor_data::ARMOR[id as usize];let label=super::armor::set_label(a);row(i-start,if u.armor_slot==-2{label.str()}else{a.name},i==selected,if super::armor::active(u){if u.armor_slot==-2{Action::ArmorSet(id as usize)}else{Action::Armor(id as usize)}}else{Action::Select(i)});}
+ }else if u.tab==6{
+  for(i,label)in ["Mystery","Shining / Luminous","Timeworn / Gleaming","Enduring / Ancient"].iter().enumerate(){row(i,label,crate::charm_config::state().tier as usize==353+i,Action::Charm(9,353+i));}
+ }else{
+  c.paragraph(24.0,112.0,150.0,if u.tab==5{"Search equipment, inspect skills and manage saved builds."}else{"Crafting recipes, live stock and quest suggestions."},MUTED,15.0,0,8);
+ }
+ c.line(20.0,645.0,180.0,645.0,EDGE);c.button(2,23.0,658.0,"Back");c.hit(17.0,651.0,166.0,35.0,Action::Back);
+ c.text(25.0,707.0,"Prev",MUTED,14.0);c.hit(17.0,696.0,75.0,35.0,if u.tab==1&&u.weapon>=0&&u.detail==usize::MAX{Action::TreeFamilyPage(false)}else{Action::Page(false)});c.text(121.0,707.0,"Next",MUTED,14.0);c.hit(104.0,696.0,75.0,35.0,if u.tab==1&&u.weapon>=0&&u.detail==usize::MAX{Action::TreeFamilyPage(true)}else{Action::Page(true)});
 }
 fn builder_entry(c:&Canvas){
  c.card(225.0,146.0,1008.0,116.0,true);c.text(247.0,168.0,"Open Set Builder",GOLD,25.0);
@@ -91,26 +141,7 @@ fn grid(c:&Canvas,u:&Ui){let page=u.selected/12*12;for i in page..(page+12).min(
 
  }
 }}
-fn tree(c:&Canvas,u:&Ui){
- c.icon(u.weapon as usize,222.0,119.0,28.0);c.text(262.0,123.0,world::CLASSES[u.weapon as usize],CYAN,23.0);
- if u.count==0{return;}let selected=&world::TREE[u.results[u.selected]as usize];
- let pan_x=selected.depth.saturating_sub(3)as f32*212.0;let pan_y=selected.row.saturating_sub(3)as f32*78.0;
- c.hint(620.0,128.0,"Left / Right: upgrades     Up / Down: same column",MUTED,15.0);
- c.clip(218.0,168.0,1037.0,564.0);
- // Draw connectors first so no line crosses a card's text.
- for id in &u.results[..u.count]{let n=&world::TREE[*id as usize];if n.parent<0{continue;}let parent=&world::TREE[n.parent as usize];let x=225.0+n.depth as f32*212.0-pan_x;let y=180.0+n.row as f32*78.0-pan_y;let px=225.0+parent.depth as f32*212.0-pan_x+196.0;let py=180.0+parent.row as f32*78.0-pan_y+31.0;
-  if x<218.0||px>1255.0||y+31.0<168.0||py>732.0{continue;}c.line(px,py,px+8.0,py,EDGE);c.line(px+8.0,py,px+8.0,y+31.0,CYAN);c.line(px+8.0,y+31.0,x,y+31.0,CYAN);
- }
- for(i,id)in u.results[..u.count].iter().enumerate(){let n=&world::TREE[*id as usize];let x=225.0+n.depth as f32*212.0-pan_x;let y=180.0+n.row as f32*78.0-pan_y;if x+196.0<218.0||x>1255.0||y+64.0<168.0||y>732.0{continue;}
-  c.card(x,y,196.0,64.0,i==u.selected);let mut name=Text::new();let _=write!(name,"{} Lv{}",n.name,n.level);
-  c.clip(x+7.0,y+5.0,182.0,36.0);let label=name.str();let split=if label.len()>23{label[..label.char_indices().nth(23).map(|(i,_)|i).unwrap_or(label.len())].rfind(' ').unwrap_or(0)}else{0};
-  if split>0{c.text(x+7.0,y+5.0,&label[..split],TEXT,17.0);c.text(x+7.0,y+23.0,&label[split+1..],TEXT,17.0);}else{c.text(x+7.0,y+5.0,label,TEXT,17.0);}c.endclip();
-  let mut atk=Text::new();let _=write!(atk,"{} atk  R{}",n.attack,["?","1","2","3","4","5","6","7","8","9","10","X"][n.rarity.min(11)as usize]);c.text(x+7.0,y+44.0,atk.str(),MUTED,13.0);
-  let colors=[0xff4444bb,0xff268ae2,0xff4cd9e7,0xff65b56b,0xffd69958,0xffeeece6,0xffcd77b2];
-  for(row,sharp)in n.sharp.iter().enumerate(){let mut bx=x+109.0;for(k,width)in sharp.iter().enumerate(){let w=*width as f32;if w>0.0{c.rect(bx,y+44.0+row as f32*4.0,w,3.0,colors[k]);bx+=w;}}}
-  let left=x.max(218.0);let top=y.max(168.0);c.hit(left,top,(x+196.0).min(1255.0)-left,(y+64.0).min(732.0)-top,Action::Select(i));
- }c.endclip();
-}
+fn tree(c:&Canvas,u:&Ui){weapon_outline::draw(c,u);}
 fn gather(c:&Canvas,u:&Ui){let loc=&world::LOCATIONS[u.location as usize];c.text(222.0,120.0,loc.name,CYAN,25.0);if u.current==Some(u.location as usize){c.text(655.0,127.0,"Current quest location",MUTED,17.0);}
  if u.zone_count==0{c.text(225.0,195.0,"No gathering records for this location and rank.",MUTED,21.0);return;}
  let width=1030.0/u.zone_count as f32;
@@ -130,18 +161,21 @@ fn gather(c:&Canvas,u:&Ui){let loc=&world::LOCATIONS[u.location as usize];c.text
 
 fn details(c:&Canvas,u:&Ui){if super::armor::active(u){armor_details(c,u);return;}if super::item::active(u){item_details(c,u);return;}if super::weapon::active(u){weapon_details(c,u);return;}let e=&catalog::ENTRIES[u.detail];c.text(224.0,124.0,e.name,CYAN,28.0);c.card(218.0,170.0,650.0,560.0,false);c.clip(230.0,182.0,625.0,535.0);for(i,line)in e.body.lines().skip(u.scroll).take(21).enumerate(){c.text(234.0,185.0+i as f32*25.0,line,TEXT,18.0);}c.endclip();c.text(890.0,180.0,"Related weapons / materials",CYAN,17.0);let start=u.link/10*10;for(i,(_,label))in e.links.iter().enumerate().skip(start).take(10){let y=216.0+(i-start)as f32*48.0;c.card(885.0,y,365.0,41.0,i==u.link);c.hit(885.0,y,365.0,41.0,Action::Entry(e.links[i].0));c.clip(892.0,y,350.0,40.0);c.text(896.0,y+12.0,label,TEXT,16.0);c.endclip();}}
 
-fn weapon_node(c:&Canvas,id:usize,x:f32,y:f32,selected:bool,left_edge:f32){
- let n=&world::TREE[id];c.card(x,y,196.0,64.0,selected);
- let left=x.max(left_edge);let top=y.max(205.0);if left<(x+196.0).min(1244.0)&&top<(y+64.0).min(373.0){c.hit(left,top,(x+196.0).min(1244.0)-left,(y+64.0).min(373.0)-top,Action::WeaponNode(id));}
- let mut text=Text::new();let _=write!(text,"{} Lv{}",n.name,n.level);let label=text.str();
- let split=if label.chars().count()>23{label[..label.char_indices().nth(23).map(|(i,_)|i).unwrap_or(label.len())].rfind(' ').unwrap_or(0)}else{0};
- c.clip(x+7.0,y+5.0,182.0,36.0);
- if split>0{c.text(x+7.0,y+5.0,&label[..split],TEXT,17.0);c.text(x+7.0,y+23.0,&label[split+1..],TEXT,17.0);}else{c.text(x+7.0,y+5.0,label,TEXT,17.0);}c.endclip();
- let mut attack=Text::new();let _=write!(attack,"{} atk  R{}",n.attack,["?","1","2","3","4","5","6","7","8","9","10","X"][n.rarity.min(11)as usize]);c.text(x+7.0,y+44.0,attack.str(),MUTED,13.0);
+fn compact_weapon_card(c:&Canvas,id:usize,x:f32,y:f32,selected:bool){
+ use super::tree_layout::{self as graph,CARD_W,CARD_H};
+ let n=&world::TREE[id];c.card(x,y,CARD_W,CARD_H,selected);let mut name=Text::new();let _=write!(name,"{} Lv{}",n.name,n.level);let label=name.str();let split=graph::split(label,CARD_W-14.0,|s|super::game_ui::width(16.0,s));
+ let(a,b)=if split==0{(label,"")}else{(&label[..split],label[split..].trim_start())};let width=super::game_ui::width(16.0,a).max(super::game_ui::width(16.0,b));let size=if width>CARD_W-14.0{14.0}else{16.0};
+ c.clip(x+7.0,y+4.0,CARD_W-14.0,34.0);c.text(x+7.0,y+4.0,a,if selected{GOLD}else{TEXT},size);if !b.is_empty(){c.text(x+7.0,y+21.0,b,if selected{GOLD}else{TEXT},size);}c.endclip();
+ let mut stats=Text::new();let _=write!(stats,"{} atk  R{}",n.attack,["?","1","2","3","4","5","6","7","8","9","10","X"][n.rarity.min(11)as usize]);c.text(x+7.0,y+39.0,stats.str(),MUTED,12.0);
  let colors=[0xff4444bb,0xff268ae2,0xff4cd9e7,0xff65b56b,0xffd69958,0xffeeece6,0xffcd77b2];
- for(row,bar)in n.sharp.iter().enumerate(){let mut bx=x+109.0;for(k,width)in bar.iter().enumerate(){let w=*width as f32;if w>0.0{c.rect(bx,y+44.0+row as f32*4.0,w,3.0,colors[k]);bx+=w;}}}
+ for(row,sharp)in n.sharp.iter().enumerate(){let mut bx=x+105.0;for(k,width)in sharp.iter().enumerate(){let w=*width as f32*0.82;if w>0.0{c.rect(bx,y+39.0+row as f32*4.0,w,3.0,colors[k]);bx+=w;}}}
+}
+fn weapon_node(c:&Canvas,id:usize,x:f32,y:f32,selected:bool,left_edge:f32){
+ use super::tree_layout::{CARD_W,CARD_H};compact_weapon_card(c,id,x,y,selected);
+ let left=x.max(left_edge);let top=y.max(205.0);if left<(x+CARD_W).min(1244.0)&&top<(y+CARD_H).min(373.0){c.hit(left,top,(x+CARD_W).min(1244.0)-left,(y+CARD_H).min(373.0)-top,Action::WeaponNode(id));}
 }
 fn weapon_details(c:&Canvas,u:&Ui){
+ use super::tree_layout::{CARD_W,CARD_H,X_STEP,Y_STEP};
  let id=u.detail_node;let n=&world::TREE[id];let data=&super::weapon_data::WEAPONS[id];
  c.icon(n.kind as usize,224.0,120.0,34.0);let mut title=Text::new();let _=write!(title,"{}  Lv{}",n.name,n.level);c.text(272.0,122.0,title.str(),TEXT,27.0);
  c.text(1085.0,133.0,world::CLASSES[n.kind as usize],MUTED,16.0);
@@ -149,20 +183,20 @@ fn weapon_details(c:&Canvas,u:&Ui){
  let tree_left=if art.is_some(){392.0}else{218.0};let origin=tree_left+7.0;
  if let Some(art)=art{c.card(218.0,170.0,160.0,210.0,false);c.sprite(art,222.0,197.0,152.0);}
  c.card(tree_left,170.0,1252.0-tree_left,210.0,u.tree_focus);c.text(tree_left+16.0,184.0,if u.tree_focus{"Upgrade tree  <"}else{"Upgrade tree"},CYAN,17.0);if u.tree_focus{c.hint(1090.0,184.0,"B  Materials",MUTED,14.0);}c.hit(tree_left,170.0,1252.0-tree_left,34.0,Action::Panel(true));
- // Same coordinates, cards and branch lanes as the standard tree, scoped
- // to this weapon's connected upgrade family and panned to its selected node.
+ // The detail strip follows the selected node within its connected family.
+ // It shares the browser's card dimensions and text sizes.
  let(root,end)=super::weapon::tree_range(id);let min_depth=n.depth.saturating_sub(2);
  let lane=|row|super::weapon::visible_lane(row,root,end,min_depth);
- let pan_x=min_depth as f32*212.0;let pan_y=lane(n.row).saturating_sub(1)as f32*78.0;
+ let pan_x=min_depth as f32*X_STEP;let pan_y=lane(n.row).saturating_sub(1)as f32*Y_STEP;
  c.clip(origin,205.0,1244.0-origin,168.0);
  for child_id in root..end{let child=&world::TREE[child_id];if child.parent<0{continue;}let parent=&world::TREE[child.parent as usize];
-  let x=origin+child.depth as f32*212.0-pan_x;let y=210.0+lane(child.row)as f32*78.0-pan_y;
-  let px=origin+parent.depth as f32*212.0-pan_x+196.0;let py=210.0+lane(parent.row)as f32*78.0-pan_y+31.0;
-  if x<origin||px>1244.0||y+31.0<205.0||py>373.0{continue;}
-  c.line(px,py,px+8.0,py,EDGE);c.line(px+8.0,py,px+8.0,y+31.0,CYAN);c.line(px+8.0,y+31.0,x,y+31.0,CYAN);
+  let x=origin+child.depth as f32*X_STEP-pan_x;let y=210.0+lane(child.row)as f32*Y_STEP-pan_y;
+  let px=origin+parent.depth as f32*X_STEP-pan_x+CARD_W;let py=210.0+lane(parent.row)as f32*Y_STEP-pan_y+CARD_H/2.0;
+  if x<origin||px>1244.0||y+CARD_H/2.0<205.0||py>373.0{continue;}
+  c.line(px,py,px+8.0,py,EDGE);c.line(px+8.0,py,px+8.0,y+CARD_H/2.0,CYAN);c.line(px+8.0,y+CARD_H/2.0,x,y+CARD_H/2.0,CYAN);
  }
- for child_id in root..end{let child=&world::TREE[child_id];let x=origin+child.depth as f32*212.0-pan_x;let y=210.0+lane(child.row)as f32*78.0-pan_y;
-  if x+196.0<origin||x>1244.0||y<205.0||y+64.0>373.0{continue;}weapon_node(c,child_id,x,y,child_id==id,origin);
+ for child_id in root..end{let child=&world::TREE[child_id];let x=origin+child.depth as f32*X_STEP-pan_x;let y=210.0+lane(child.row)as f32*Y_STEP-pan_y;
+  if x+CARD_W<origin||x>1244.0||y<205.0||y+CARD_H>373.0{continue;}weapon_node(c,child_id,x,y,child_id==id,origin);
  }c.endclip();
  c.card(218.0,397.0,370.0,333.0,false);c.text(234.0,412.0,"Weapon stats",CYAN,18.0);
  c.text(234.0,446.0,"Attack",MUTED,16.0);let mut attack=Text::new();let _=write!(attack,"{}",n.attack);c.text(360.0,442.0,attack.str(),TEXT,25.0);
@@ -197,30 +231,41 @@ fn weapon_details(c:&Canvas,u:&Ui){
 }
 
 fn item_details(c:&Canvas,u:&Ui){
+ use super::item::{self,Block};
  let e=&catalog::ENTRIES[u.detail];let data=&super::item_data::ITEMS[u.detail];
- if let Some(icon)=super::ui_pixels::ITEMS.get(u.detail){c.sprite(*icon as usize,222.0,122.0,38.0);}c.text(274.0,126.0,e.name,CYAN,27.0);
- for(i,line)in data.description.lines().take(2).enumerate(){c.text(224.0,174.0+i as f32*22.0,line,TEXT,16.0);}
- for(i,(label,value))in data.facts.iter().enumerate(){let x=225.0+i as f32*200.0;c.text(x,224.0,label,MUTED,14.0);c.text(x+65.0,222.0,value,TEXT,17.0);}
- c.line(218.0,257.0,1252.0,257.0,EDGE);c.text(224.0,271.0,"ITEM SOURCES",CYAN,16.0);
- if data.groups.is_empty(){c.text(224.0,315.0,"Acquisition details not imported yet.",MUTED,17.0);return;}
- let group=&data.groups[u.link.min(data.groups.len()-1)];
- let first=u.link.saturating_sub(1).min(data.groups.len().saturating_sub(4));
- for(i,g)in data.groups.iter().enumerate().skip(first).take(4){let x=218.0+(i-first)as f32*261.0;let y=307.0;c.card(x,y,251.0,66.0,i==u.link);c.hit(x,y,251.0,66.0,Action::ItemGroup(i));
-  if g.loc>=0{let pos=c.v(x+6.0,y+7.0);super::map_art::compendium_map_preview(g.loc as u32,pos.x,pos.y,54.0*c.s,50.0*c.s);}
-  let tx=x+if g.loc>=0{70.0}else{12.0};c.clip(tx,y+7.0,x+243.0-tx,52.0);
-  let limit=g.name.char_indices().nth(19).map(|(i,_)|i).unwrap_or(g.name.len());
-  if limit<g.name.len(){if let Some(split)=g.name[..limit].rfind(' '){c.text(tx,y+12.0,&g.name[..split],TEXT,16.0);c.text(tx,y+32.0,&g.name[split+1..],TEXT,16.0);}else{c.text(tx,y+22.0,g.name,TEXT,16.0);}}else{c.text(tx,y+22.0,g.name,TEXT,16.0);}c.endclip();
- }
- if first>0{c.text(218.0,284.0,"<",CYAN,14.0);}if first+4<data.groups.len(){c.text(1238.0,284.0,">",CYAN,14.0);}
- c.card(218.0,389.0,1034.0,343.0,false);
- c.text(234.0,404.0,if group.loc>=0{"Area / gathering spot"}else{"Source"},MUTED,14.0);c.text(1030.0,404.0,"Rank",MUTED,14.0);c.text(1100.0,404.0,"Qty",MUTED,14.0);c.text(1174.0,404.0,"Chance",MUTED,14.0);
- let start=u.scroll/8*8;
- for(i,row)in group.rows.iter().enumerate().skip(start).take(8){let y=435.0+(i-start)as f32*34.0;if i==u.scroll{c.rect(226.0,y-4.0,1018.0,33.0,0xff303f5c);}
-  let[label,method,rank,qty,rate]=row.text();let linked=row.link();if let Some(id)=linked{c.hit(226.0,y-4.0,1018.0,33.0,Action::ItemSource(i));if let Some(icon)=super::ui_pixels::ITEMS.get(id){c.sprite(*icon as usize,234.0,y+3.0,22.0);}}let tx=if linked.is_some(){264.0}else{234.0};
-  c.clip(tx,y-1.0,1017.0-tx,33.0);c.text(tx,y,label,if linked.is_some(){CYAN}else{TEXT},15.0);c.text(tx,y+17.0,method,MUTED,12.0);c.endclip();c.text(1030.0,y+5.0,rank,TEXT,15.0);c.text(1100.0,y+5.0,qty,CYAN,15.0);c.text(1174.0,y+5.0,rate,TEXT,15.0);
-  c.line(234.0,y+30.0,1235.0,y+30.0,EDGE);
- }
- if group.rows.len()>8{let mut t=Text::new();let _=write!(t,"{} / {}",start/8+1,(group.rows.len()+7)/8);c.text(1175.0,713.0,t.str(),MUTED,12.0);}
+ if let Some(icon)=super::ui_pixels::ITEMS.get(u.detail){c.sprite(*icon as usize,224.0,119.0,36.0);}c.heading(274.0,123.0,e.name,25.0);
+ for(i,line)in data.description.lines().take(2).enumerate(){c.text(224.0,165.0+i as f32*20.0,line,TEXT,15.0);}
+ for(i,(label,value))in data.facts.iter().enumerate(){let x=225.0+i as f32*200.0;c.text(x,210.0,label,CYAN,14.0);c.text(x+62.0,210.0,value,TEXT,14.0);}
+ c.line(218.0,234.0,1252.0,234.0,EDGE);c.rect(218.0,241.0,1034.0,39.0,0xff2c2167);c.heading(231.0,250.0,"Acquisition sources",18.0);
+ for(i,label)in ["All","LR","HR","GR"].iter().enumerate(){let x=1020.0+i as f32*56.0;c.rect(x,247.0,49.0,27.0,if i==u.recipe{0xff138ba9}else{PANEL});c.frame(1,x,247.0,49.0,27.0,if i==u.recipe{GOLD}else{EDGE});c.centered([x,247.0,49.0,27.0],label,TEXT,14.0);c.hit(x,247.0,49.0,27.0,Action::ItemRank(i));}
+ let top=291.0;let viewport=424.0;let mut focus=0.0;let mut reveal_height=24.0;let mut count=0;
+ let total=item::blocks(u,|b|if let Block::Group(i,r)=b{let g=&data.groups[i];count+=g.rows.iter().filter(|row|item::visible(u,row)).count();if i==u.link{let row=g.rows.iter().take(u.scroll).filter(|row|item::visible(u,row)).count();if r[3]<=viewport{focus=r[1];reveal_height=r[3];}else{focus=r[1]+if item::kind(g)==2{24.0}else{48.0}+row as f32*24.0;}}});
+ let offset=super::item_layout::offset(focus,reveal_height,total,viewport);
+ let hit=|x:f32,y:f32,w:f32,h:f32,action:Action|{let a=y.max(top);let b=(y+h).min(top+viewport);if b>a{c.hit(x,a,w,b-a,action);}};
+ c.clip(218.0,top,1034.0,viewport);
+ item::blocks(u,|block|match block{
+  Block::Section(kind,y,n)=>{let y=top+y-offset;if y+32.0<top||y>top+viewport{return;}c.text(224.0,y+3.0,item::SECTIONS[kind],CYAN,19.0);let mut text=Text::new();let _=write!(text,"{} sources",n);c.text(1145.0,y+7.0,text.str(),MUTED,12.0);c.line(224.0,y+29.0,1244.0,y+29.0,EDGE);},
+  Block::Group(i,[x,y,w,h])=>{
+   let x=218.0+x;let y=top+y-offset;if y+h<top||y>top+viewport{return;}let g=&data.groups[i];
+   // The section title already names the quest table. Other tables retain
+   // their exact source name, including recipes, tickets and DLC sources.
+   let quest=item::kind(g)==2;let header=if quest{0.0}else{24.0};
+   if !quest{c.clip(x,y,w-100.0,24.0);c.text(x+6.0,y+2.0,g.name,GOLD,16.0);c.endclip();}
+   let rows=g.rows.iter().filter(|row|item::visible(u,row)).count();let mut text=Text::new();let _=write!(text,"{} entries",rows);if !quest{c.text(x+w-89.0,y+5.0,text.str(),MUTED,12.0);}hit(x,y,w,23.0,Action::ItemGroup(i));
+   let rank=x+w-170.0;let qty=x+w-101.0;let rate=x+w-52.0;
+   c.text(x+6.0,y+header+2.0,if g.loc>=0{"Area / gathering spot"}else{"Source / method"},CYAN,12.0);c.text(rank,y+header+2.0,"Rank",CYAN,12.0);c.text(qty,y+header+2.0,"Qty",CYAN,12.0);c.text(rate,y+header+2.0,"Rate",CYAN,12.0);c.line(x+6.0,y+header+20.0,x+w-5.0,y+header+20.0,EDGE);
+   for(index,(r,row))in g.rows.iter().enumerate().filter(|(_,r)|item::visible(u,r)).enumerate(){let ry=y+header+24.0+index as f32*24.0;if ry+24.0<top||ry>top+viewport{continue;}let[label,method,rk,q,percent]=row.text();let selected=i==u.link&&r==u.scroll;
+    if selected{c.rect(x+3.0,ry-1.0,w-6.0,23.0,crate::ui_theme::SELECTED);c.rect(x+3.0,ry-1.0,2.0,23.0,GOLD);}
+    hit(x+3.0,ry-1.0,w-6.0,23.0,Action::ItemRow(i,r));
+    let mut name=Text::new();let _=write!(name,"{}{}{}",label,if method.is_empty(){""}else{"  "},method);
+    c.clip(x+7.0,ry,rank-x-19.0,24.0);c.text(x+7.0,ry+3.0,name.str(),if row.link().is_some(){GOLD}else{TEXT},14.0);c.endclip();
+    c.text(rank,ry+4.0,rk,CYAN,13.0);c.text(qty,ry+4.0,q,TEXT,13.0);c.text(rate,ry+4.0,percent,GOLD,13.0);c.line(x+7.0,ry+23.0,x+w-5.0,ry+23.0,0xff252b31);
+   }
+  }
+ });c.endclip();
+ if count==0{c.text(230.0,314.0,if data.groups.is_empty(){"Acquisition details not imported yet."}else{"No acquisition sources for this rank."},MUTED,17.0);}
+ c.line(218.0,719.0,1252.0,719.0,EDGE);let mut status=Text::new();let _=write!(status,"{} source entries · {}",count,["All ranks","Low rank","High rank","G rank"][u.recipe.min(3)]);c.text(225.0,727.0,status.str(),MUTED,12.0);c.text(1042.0,727.0,"Rates are per reward roll",MUTED,12.0);
+ if total>viewport{let thumb=viewport*viewport/total;let y=top+offset/(total-viewport)*(viewport-thumb);c.rect(1250.0,top,2.0,viewport,EDGE);c.rect(1250.0,y,2.0,thumb,GOLD);}
 }
 
 fn item_categories(c:&Canvas,u:&Ui){
@@ -266,7 +311,7 @@ pub(super) fn quick_map(u:&mut Ui){
  let start=u.zone/2*2;let mut lines=0;for area in start..(start+2).min(u.zone_count){let mut ids=[0;64];lines=lines.max((super::quick_map::rows(u,area,&mut ids)+1)/2);}
  let body=(49.0+lines as f32*21.0).clamp(120.0,431.0);let height=body+109.0;
  let c=Canvas{d:imgui::DrawList::foreground(),f:super::game_ui::font(),s:scale,x:(size.x-960.0*scale)/2.0,y:(size.y-height*scale)/2.0,click:desktop::pointer(u),desktop:u.desktop,action:Cell::new(Action::None)};
- c.rect(0.0,0.0,960.0,height,0xf525241c);
+ c.background(0.0,0.0,960.0,height);c.band(7.0,7.0,946.0,40.0);c.band(7.0,height-40.0,946.0,33.0);c.frame(0,0.0,0.0,960.0,height,u32::MAX);
  let name=u.current.and_then(|id|world::LOCATIONS.get(id)).map(|l|l.name).unwrap_or("Gathering");
  c.text(18.0,15.0,name,CYAN,23.0);c.text(720.0,20.0,["LR","HR","GR"][u.rank.min(2)as usize],TEXT,16.0);c.hint(795.0,20.0,if u.desktop{"Tab  Full utility"}else{"X  Full utility"},MUTED,14.0);c.hit(785.0,8.0,165.0,38.0,Action::QuickExpand);
  if u.zone_count==0{c.text(20.0,85.0,"No gathering items for this quest map.",MUTED,18.0);}
@@ -290,7 +335,7 @@ pub(super) fn gather_filters(u:&mut Ui){
  let size=imgui::get_io().DisplaySize;let s=(size.x/1280.0).min(size.y/720.0)*0.9;
  if s<=0.0{return;}
  let c=Canvas{d:imgui::DrawList::foreground(),f:super::game_ui::font(),s,x:(size.x-700.0*s)/2.0,y:(size.y-590.0*s)/2.0,click:desktop::pointer(u),desktop:u.desktop,action:Cell::new(Action::None)};
- c.rect(0.0,0.0,700.0,590.0,BG);c.frame(0,0.0,0.0,700.0,590.0,u32::MAX);
+ c.background(0.0,0.0,700.0,590.0);c.frame(0,0.0,0.0,700.0,590.0,u32::MAX);
  let p=c.v(8.0,6.0);super::game_ui::title(&c.d,[p.x,p.y,684.0*s,38.0*s]);
  c.text(56.0,16.0,"MHGU Utility",TEXT,20.0);c.hint(608.0,17.0,"A: close",TEXT,16.0);c.hit(594.0,6.0,96.0,35.0,Action::Back);
  let state=menu::state();let mut title=Text::new();if let Some((loc,rank))=super::context::location(){let _=write!(title,"{} - {}",world::LOCATIONS[loc].name,["LR","HR","GR"][rank as usize]);}c.text(25.0,57.0,title.str(),GOLD,20.0);

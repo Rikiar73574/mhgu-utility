@@ -27,6 +27,8 @@ thread_local!{static OPS:std::cell::RefCell<Vec<String>>=Default::default();stat
 fn quote(s:&str)->String{let mut out=String::from("\"");for c in s.chars(){match c{'"'=>out.push_str("\\\""),'\\'=>out.push_str("\\\\"),'\n'=>out.push_str("\\n"),'\r'=>out.push_str("\\r"),'\t'=>out.push_str("\\t"),c if c<' '=>{write!(out,"\\u{:04x}",c as u32).unwrap();},c=>out.push(c)}}out.push('"');out}
 fn op(kind:&str,a:[f32;4],c:u32){OPS.with(|o|o.borrow_mut().push(format!("[{},[{}, {}, {}, {}],{}]",quote(kind),a[0],a[1],a[2],a[3],c)));}
 fn record_text(x:f32,y:f32,size:f32,c:u32,t:&str){TEXTS.with(|v|v.borrow_mut().push(quote(t)));OPS.with(|o|o.borrow_mut().push(format!("[\"text\",[{x},{y},{size}],[{c},{}]]",quote(t))));}
+fn record_heading(x:f32,y:f32,size:f32,c:u32,t:&str){TEXTS.with(|v|v.borrow_mut().push(quote(t)));OPS.with(|o|o.borrow_mut().push(format!("[\"text\",[{x},{y},{size}],[{c},{},\"native\"]]",quote(t))));}
+
 pub mod imgui{
  use crate::sys::imgui::ImVec2;
  #[derive(Clone,Copy)]pub struct DrawList;
@@ -38,6 +40,7 @@ pub mod imgui{
  impl DrawList{
   pub fn foreground()->Self{Self}
   pub fn add_rect_filled(&self,a:ImVec2,b:ImVec2,c:u32,_:f32){crate::op("ImDrawList_AddRectFilled",[a.x,a.y,b.x,b.y],c);}
+  pub fn add_rect_filled_multicolor(&self,a:ImVec2,b:ImVec2,c:u32,d:u32,e:u32,f:u32){crate::OPS.with(|o|o.borrow_mut().push(format!("[\"gradient\",[{},{},{},{}],[{c},{d},{e},{f}]]",a.x,a.y,b.x,b.y)));}
   pub fn add_circle_filled(&self,p:ImVec2,r:f32,c:u32,_:i32){crate::op("circle",[p.x,p.y,r,0.0],c);}
   pub fn add_line(&self,a:ImVec2,b:ImVec2,c:u32,_:f32){crate::op("ImDrawList_AddLine",[a.x,a.y,b.x,b.y],c);}
   pub fn push_clip_rect(&self,a:ImVec2,b:ImVec2,_:bool){crate::op("ImDrawList_PushClipRect",[a.x,a.y,b.x,b.y],0);}

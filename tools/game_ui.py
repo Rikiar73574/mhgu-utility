@@ -91,6 +91,9 @@ def prepare(game):
     # Shared legend controls: neutral/directional D-pad, sticks and Start.
     for x,y in ((24,24),(72,48),(48,48),(24,48),(0,48),(120,0),(120,48),(0,72),(96,24),(72,24)):
         images.append(prompts.crop((x,y,x+24,y+24)).convert('RGBA'))
+    # One interior repeat: the surrounding atlas region includes transparent padding.
+    images.append(lobby.crop((24,494,54,524)))
+    images.append(Image.open(Path(__file__).resolve().parents[1]/'assets/ui-icons/icon_book.png').convert('RGBA').resize((64,64),Image.Resampling.LANCZOS))
     # Keep small native corner strips; stretch only their center in the renderer.
     out=["pub struct Sprite{pub w:u16,pub h:u16,pub runs:&'static[(u8,u8,u8,u8,u32)]}", 'pub static SPRITES:&[Sprite]=&[']
     for index,im in enumerate(images):
@@ -116,6 +119,8 @@ def prepare(game):
         runs=[tuple(r) for r in rectangles]
         out.append(f'Sprite{{w:{im.width},h:{im.height},runs:&['+','.join(str(r).replace(' ','') for r in runs)+']},')
     out+= ['];']
+    panel=images[0].crop((12,12,84,82)).resize((17,13),Image.Resampling.BILINEAR).convert('RGBA')
+    out.append('pub static PANEL_GRID:&[u32]=&['+','.join(str(int.from_bytes(bytes(p),'little')) for p in panel.get_flattened_data())+'];')
     font_dir=Path(os.environ['MHGU_FONT_DIR']) if os.environ.get('MHGU_FONT_DIR') else None
     gfd=(font_dir/'font_festa.gfd' if font_dir else root/'eng/GUI/02_common/font/font_festa.gfd').read_bytes()
     assert gfd[:4]==b'GFD\0'
