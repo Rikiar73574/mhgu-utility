@@ -21,7 +21,9 @@ fn object()->Option<u32>{
  let mgr=global(0x1a99458)?;let obj=raw(mgr+0x174);
  if !pointer(obj)||raw(obj)!=addr(0x195332c){return None;}
  // State 6 is unappraised charms; substate 2 is waiting for Appraise input.
- if raw(obj+0x3c)!=6||raw(obj+0x4c)!=3||raw(obj+0x44)!=2||raw(obj+0x84)!=0{return None;}
+ // +0x4c is the previous reward category, not appraisal state. Harvest
+ // quests can leave it at 0 instead of 3 before this same waiting scene.
+ if raw(obj+0x3c)!=6||raw(obj+0x44)!=2||raw(obj+0x84)!=0{return None;}
  Some(obj)
 }
 pub fn owner()->Option<u32>{object()}

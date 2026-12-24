@@ -103,7 +103,14 @@ pub fn install()->bool{unsafe{
  }){return false;}
  // Native mapped-pad update. Its gameplay and menu mappers have separate
  // action masks; neither controller conversion alone covers both.
- if read(0x3ddf1c)!=0xe92d4070||read(0x3ddf1c+4)!=0xe1a04000{return false;}
+ // Purple-lib hooks this entry too. Chain its standard Forge jump while
+ // checking the untouched body, just as for the device converters above.
+ let at=0x3ddf1c;let first=read(at);let second=read(at+4);
+ let entry=(first==0xe92d4070&&second==0xe1a04000)||(first==0xe51ff004&&second!=0&&second&3==0);
+ if !entry||read(at+8)!=0xeb1f33ae||read(at+12)!=0xe59f0120{
+  forge::log::prelude::error!("MHGU Utility input: incompatible mapped-pad entry at main+0x{:x}: {:08x} {:08x} {:08x} {:08x}",at,first,second,read(at+8),read(at+12));
+  return false;
+ }
  let native_detours=[native_full as *const c_void,native_dual as *const c_void,native_left as *const c_void,native_right as *const c_void,native_handheld as *const c_void];
  for j in 0..5{if hook(&raw mut HOOKS[j],base+offsets[j],native_detours[j]as u32,&raw mut NATIVE[j]).is_null()||NATIVE[j]==0{return false;}}
  if hook(&raw mut HOOKS[5],base+0x3ddf1c,processed as *const c_void as u32,&raw mut NATIVE[5]).is_null()||NATIVE[5]==0{return false;}
