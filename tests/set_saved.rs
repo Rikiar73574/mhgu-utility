@@ -180,3 +180,20 @@ fn independent_automatic_stars_and_custom_priority_groups_roundtrip() {
     s.preferences.groups[18]=5;
     assert!(s.preferences.validate().is_err());
 }
+
+#[test]
+fn weapon_search_preferences_and_exact_weapon_roundtrip_without_losing_legacy_data() {
+    let mut s=Store::new();s.preferences.suggest_weapons=true;s.preferences.weapon_target=92;
+    s.preferences.groups[18]=3;s.entries[0]=sample();s.entries[0].weapon_key=u32::MAX;s.len=1;
+    let text=encoded(&s);assert!(text.starts_with("utility-set-builder=3\n"));assert_eq!(parse(&text).unwrap(),s);
+    let legacy=text.replace("utility-set-builder=3","utility-set-builder=2").replace("suggest_weapons=1\nweapon_target=92\n","").replace("weapon_key=4294967295\n","");
+    let parsed=parse(&legacy).unwrap();assert_eq!(parsed.preferences.groups[18],3);assert_eq!(parsed.entries[0].armor,s.entries[0].armor);assert!(!parsed.preferences.suggest_weapons);assert_eq!(parsed.preferences.weapon_target,0);assert_eq!(parsed.entries[0].weapon_key,0);
+    let v1=legacy.replace("utility-set-builder=2","utility-set-builder=1").lines().filter(|l|!l.starts_with("groups=")).collect::<Vec<_>>().join("\n")+"\n";
+    assert_eq!(parse(&v1).unwrap().entries[0],parsed.entries[0]);
+}
+#[test]
+fn weapon_search_target_validation_rejects_unknown_attributes_and_partial_v3() {
+    let mut s=Store::new();for target in [0,255,27,28,29,30,31,1,2,3,92]{s.preferences.weapon_target=target;assert_eq!(parse(&encoded(&s)).unwrap(),s);}
+    s.preferences.weapon_target=26;assert!(s.preferences.validate().is_err());
+    s.preferences.weapon_target=0;let text=encoded(&s);assert!(parse(&text.replace("weapon_target=0\n","")).is_err());assert!(parse(&text.replace("suggest_weapons=0","suggest_weapons=2")).is_err());
+}

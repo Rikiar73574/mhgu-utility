@@ -88,3 +88,13 @@ fn setup()->Fake{let mut f=Fake::default();f.words.insert(0x1897f78,SAVE);f.word
  assert_eq!(quest_tier(&f,0,"Guild",8),None);
  for hub in ["Event","Permit","Arena"]{assert_eq!(quest_tier(&f,0,hub,14),Some(true));}
 }
+
+#[test]fn weapon_routes_exclude_advanced_even_when_its_unlock_is_true(){
+ assert!(!weapon_quest_allowed("Advanced: State in Flux"));
+ assert!(!weapon_quest_allowed("Advanced: Wrath of Rath"));
+ assert!(weapon_quest_allowed("Bad Hair Day: Brachydios"));
+ assert!(weapon_quest_allowed("Rocked and Rolled"));
+ // The exclusion is a weapon-route policy; native source identity matching
+ // must still recognise the same monster for the general material cache.
+ assert!(source_matches(1,3,&[47],172,1,47,1));
+}

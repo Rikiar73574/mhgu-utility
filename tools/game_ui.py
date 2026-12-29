@@ -88,6 +88,9 @@ def prepare(game):
         icon=prompts.crop((x,y,x+24,y+24)).convert('RGBA')
         if index<4:ImageDraw.Draw(icon).rectangle((5,6,18,18),fill='white')
         images.append(icon)
+    # Shared legend controls: neutral/directional D-pad, sticks and Start.
+    for x,y in ((24,24),(72,48),(48,48),(24,48),(0,48),(120,0),(120,48),(0,72),(96,24),(72,24)):
+        images.append(prompts.crop((x,y,x+24,y+24)).convert('RGBA'))
     # Keep small native corner strips; stretch only their center in the renderer.
     out=["pub struct Sprite{pub w:u16,pub h:u16,pub runs:&'static[(u8,u8,u8,u8,u32)]}", 'pub static SPRITES:&[Sprite]=&[']
     for index,im in enumerate(images):

@@ -31,6 +31,10 @@ scan();assert has_route()==(sys.argv[1]=='reload_on'),n['texts']
 settings=Path(os.environ['COMPENDIUM_PREVIEW_SETTINGS']);wishlist=Path(os.environ['COMPENDIUM_PREVIEW_WISHLIST']);before=wishlist.read_bytes()
 if sys.argv[1]!='reload_off':
  desired=sys.argv[1]=='default'
+ tree=next(a for a,name in n['imports'].items() if name=='igTreeNode_Str');n['imports'][tree]=''
+ def opened(uc,at,size,ctx):
+  uc.reg_write(UC_ARM_REG_R0,1)
+ n['u'].hook_add(UC_HOOK_CODE,opened,begin=tree,end=tree)
  address=next(a for a,name in n['imports'].items() if name=='igCheckbox');n['imports'][address]=''
  def checkbox(uc,at,size,ctx):
   if at==address:

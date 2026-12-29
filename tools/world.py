@@ -66,6 +66,7 @@ for icon in iconids:
  pixels=[r|(g<<8)|(b<<16)|(a<<24) for r,g,b,a in im.get_flattened_data()]
  lines.append('&['+','.join(map(str,pixels))+'],')
 lines+= ['];']
+lines+=['pub static GATHER_ENTRIES:&[u16]=&'+str(sorted({r['entry'] for r in gather if r['entry']!=65535}))+';']
 (GENERATED/'world.rs').write_text('\n'.join(lines)+'\n')
 (DATA/'locations.json').write_text(json.dumps({'source':'MHGenDatabase','locations':locations,'gathering':gather},ensure_ascii=False,separators=(',',':')))
 print(f'{len(locations)} maps, {len(gather)} sources, {len(ordered)} connected level nodes; {sum(r["entry"]==65535 for r in gather)} sources without exact item links')

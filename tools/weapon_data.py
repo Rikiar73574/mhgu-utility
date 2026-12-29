@@ -2,6 +2,9 @@ from paths import ROOT,DATA,GENERATED,database
 """Emit per-level stats and separate, linked craft/upgrade recipes."""
 import collections,json,re,zlib
 
+def database_weapon_type(name):
+ return "Sword and Shield" if name=="Sword & Shield" else name
+
 def emit(root,ordered,nodes,ids,c):
  rows=collections.defaultdict(list)
  for r in c.execute('select w.*,i.name,i.rarity from weapons w join items i on i._id=w._id'):
@@ -12,13 +15,15 @@ def emit(root,ordered,nodes,ids,c):
  catalog=json.loads((DATA/'catalog.json').read_text())
  item_ids={r['name']:ids[r['id']] for r in catalog['items'].values()}
  lit=lambda s:json.dumps(str(s),ensure_ascii=False)
- out=['// Generated from exact Kiranico levels and MHGenDatabase matches.',
+ names={};out=['// Generated from exact Kiranico levels and MHGenDatabase matches.',
  'pub struct Material{pub entry:u16,pub name:&\'static str,pub quantity:u16,pub points:bool,pub key:bool}',
- 'pub struct Recipe{pub label:&\'static str,pub price:&\'static str,pub items:&\'static [Material]}',
+ 'pub struct Ingredient{pub entry:u16,pub name_id:u16,pub quantity:u16,pub points:bool,pub key:bool}',
+ 'impl Ingredient{pub fn name(&self)->&\'static str{MATERIAL_NAMES[self.name_id as usize]}pub fn material(&self)->Material{Material{entry:self.entry,name:self.name(),quantity:self.quantity,points:self.points,key:self.key}}}',
+ 'pub struct Recipe{pub label:&\'static str,pub price:&\'static str,pub items:&\'static [Ingredient]}',
  'pub struct Weapon{pub key:u32,pub stats:&\'static [(&\'static str,&\'static str)],pub recipes:&\'static [Recipe]}',
  'pub static WEAPONS:&[Weapon]=&[']
  for k,_,_ in ordered:
-  family,lv=nodes[k];candidates=rows[f"{lv['name']} {lv['level']}",family['type'],lv['attack']]
+  family,lv=nodes[k];candidates=rows[f"{lv['name']} {lv['level']}",database_weapon_type(family['type']),lv['attack']]
   row=candidates[0] if len(candidates)==1 else None
   stats=[];recipes=[]
   if row:
@@ -46,10 +51,14 @@ def emit(root,ordered,nodes,ids,c):
     if ingredients:recipes.append((label,f'{cost}z' if cost is not None else '',[(item_ids.get(i['name'],65535),i['name'],i['quantity'],i['item_type']=='Materials',bool(i['key'])) for i in ingredients]))
   rs=[]
   for label,price,ingredients in recipes:
-   ms=[f'Material{{entry:{entry},name:{lit(name)},quantity:{qty},points:{str(points).lower()},key:{str(key).lower()}}}' for entry,name,qty,points,key in ingredients]
+   for _,name,_,_,_ in ingredients:
+    if name not in names:names[name]=len(names)
+   if len(names)>65536:raise ValueError('Weapon material names exceed u16 indices')
+   ms=[f'Ingredient{{entry:{entry},name_id:{names[name]},quantity:{qty},points:{str(points).lower()},key:{str(key).lower()}}}' for entry,name,qty,points,key in ingredients]
    rs.append(f'Recipe{{label:{lit(label)},price:{lit(price)},items:&['+','.join(ms)+']}')
   out.append('Weapon{key:'+str(zlib.crc32(f'{k[0]}:{k[1]}'.encode()))+',stats:&['+','.join('('+lit(a)+','+lit(b)+')' for a,b in stats)+'],recipes:&['+','.join(rs)+']},')
  out.append('];')
+ out.append('pub static MATERIAL_NAMES:&[&str]=&['+','.join(lit(name) for name in names)+'];')
  game=json.loads((DATA/'game-weapons.json').read_text())['weapons']
  classes={0:'Great Sword',1:'Sword & Shield',2:'Hammer',3:'Lance',4:'Heavy Bowgun',6:'Light Bowgun',7:'Long Sword',8:'Switch Axe',9:'Gunlance',10:'Bow',11:'Dual Blades',12:'Hunting Horn',13:'Insect Glaive',14:'Charge Blade'}
  mapping=[]

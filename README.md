@@ -39,7 +39,7 @@ the preview; equipped armor and stats stay unchanged.
   drop-rate ranges, and matching gathering-point markers across the quest map.
   Grey and gold mining spots use distinct native pickaxe icons. Markers stay at
   their map positions and work alongside Map Assist.
-- **Controller, mouse and keyboard:** MHGU-style frames and lettering, controller
+- **Controller, mouse and keyboard:** MHGU-style frames, scalable Open Sans text, controller
   navigation, direct keyboard search, text editing and clipboard shortcuts, plus
   an optional on-screen controller keyboard and adjustable interface size.
 - **Standalone operation:** no HuntLog backend, browser or external service is
@@ -56,7 +56,7 @@ Active skills include numerical effects and activation conditions.
 
 Search uses the equipped weapon's class, element/status and sockets, all owned
 charms, and native armor type, gender and unlock checks. Required skills are optional: leave the list empty to recommend builds using
-your weapon and skill priorities. Selected skills are minimum tiers; stronger
+weak-point effective raw for your equipped weapon; elemental weapons balance relative raw and elemental gains. Selected skills are minimum tiers; stronger
 tiers qualify. Missing crafting materials do not exclude
 armor. Every result receives a bounded jewel-refinement pass, including sets that
 already meet the requested skills. Empty sockets can remain when no beneficial
@@ -75,8 +75,10 @@ assign individual skills to a different priority. The standalone
 
 Search processes bounded batches within a cooperative 1 ms scheduling window,
 up to eight slices per frame. An individual slice can overrun that window.
-It pauses at 60 seconds or five distinct positive skill combinations; Y resumes.
-Save up to 12 named loadouts, rename/delete/reopen them, compare loadouts, or add
+Browsing and skill inspection keep the search running. Y pauses/resumes from either panel.
+It pauses at 60 seconds or the requested result diversity. LT/RT browse builds,
+L3 saves the current build, and the status panel compares EFR against your equipped set.
+Save up to 12 named loadouts, rename/delete/reopen them, or add
 missing armor to the wishlist. Saved builds retain their original weapon sockets
 and jewel placement; reopening checks compatibility and charm ownership, while a
 fresh search revalidates current availability. Preferences and loadouts use

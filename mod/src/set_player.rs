@@ -34,6 +34,18 @@ pub fn decode_weapon_row(m:&impl Memory,b:u32,row:u32)->Option<u8>{
  let offset=load&0xfff;if offset>=64{return None;}
  m.byte(row.checked_add(offset)?).filter(|n|*n<=3)
 }
+/// A coherent copy of the seven equipped inline records; never reads cached
+/// skill objects or invokes the game's cache-building helpers.
+pub fn equipped_at(m:&impl Memory,pd:u32)->Option<[[u8;44];7]>{
+ let mut records=[[0;44];7];for i in 0..7{for j in 0..44{records[i][j]=m.byte(pd.checked_add(0x18+i as u32*44+j as u32)?)?;}}
+ for i in 0..7{for j in 0..44{if m.byte(pd+0x18+i as u32*44+j as u32)!=Some(records[i][j]){return None;}}}Some(records)
+}
+/// Same reviewed native progression bits as the quest counter's star gates.
+pub fn village_stars(m:&impl Memory,b:u32)->Option<u8>{
+ let address=b.checked_add(0x1884c58)?;let progress=m.word(address)?;if !valid(progress){return None;}let mut stars=1;
+ for(i,flag)in [10u32,15,24,28,33,1008,1025,1035,1052].iter().enumerate(){if m.byte(progress+0x500+flag/8)?&(1<<(flag%8))!=0{stars=i as u8+2;}}
+ if m.word(address)!=Some(progress){return None;}Some(stars)
+}
 fn capture(m:&impl Memory,b:u32,s:&mut Snapshot)->Result<(),Status>{
  let unavailable=Status::Unavailable;let invalid=Status::InvalidData;
  let save=m.word(b.checked_add(0x1897f78).ok_or(invalid)?).ok_or(unavailable)?;
@@ -79,13 +91,19 @@ fn capture(m:&impl Memory,b:u32,s:&mut Snapshot)->Result<(),Status>{
  }
  // Do not publish a snapshot across character/scene replacement.
  if m.word(b+0x1897f78)!=Some(save)||m.word(b+0x1856fe8)!=Some(bx)||m.word(b+0x188ca48)!=Some(gc)||m.word(b+0x1885b58)!=Some(manager)||m.word(gc+0x30)!=Some(local)||m.word(manager+0x1c+local*4)!=Some(actor)||m.word(actor+0x13c4)!=Some(pd)||m.word(save+0x958)!=Some(flags)||m.word(save+0x3614)!=Some(expansions)||m.byte(gc+0x4c).is_none_or(|v|v>7)||m.byte(pd+0x4d8)!=Some(gender)||m.word(pd+0x14c)!=Some(wt)||m.half(pd+0x554)!=Some(hr)||m.half(weapon+4)!=Some(weapon_bits)||m.half(weapon+6)!=Some(weapon_id)||m.equipment_slots(weapon)!=Some(slots){return Err(Status::Changed);}
- s.gender=Some(gender);s.hunter=Some(hunter);s.weapon_slots=Some(slots);s.weapon_type=Some(weapon_type);s.weapon_id=Some(weapon_id);s.weapon_level=Some(weapon_level);s.element=element;s.status_element=status_element;s.hr=Some(hr);s.status=Status::Ready;Ok(())
+ s.village_stars=village_stars(m,b);s.gender=Some(gender);s.hunter=Some(hunter);s.weapon_slots=Some(slots);s.weapon_type=Some(weapon_type);s.weapon_id=Some(weapon_id);s.weapon_level=Some(weapon_level);s.element=element;s.status_element=status_element;s.hr=Some(hr);s.status=Status::Ready;Ok(())
 }
 pub fn decode(m:&impl Memory,base:u32,out:&mut Snapshot)->Result<(),Status>{out.invalidate(Status::Unavailable);let r=capture(m,base,out);if let Err(status)=r{out.invalidate(status);}r}
 #[cfg(not(test))]mod live{
  use super::*;use core::{cell::UnsafeCell,ptr,mem};
  struct Local(UnsafeCell<Snapshot>);unsafe impl Sync for Local{}
  static STATE:Local=Local(UnsafeCell::new(Snapshot::new()));
+ pub fn equipped_records()->Option<[[u8;44];7]>{
+  let base=forge::mem::text_addr();let m=Direct{base};
+  let gc=m.word(base+0x188ca48)?;let manager=m.word(base+0x1885b58)?;if !valid(gc)||!valid(manager){return None;}let local=m.word(gc+0x30)?;if local>=4{return None;}
+  let actor=m.word(manager+0x1c+local*4)?;if !valid(actor){return None;}let pd=m.word(actor+0x13c4)?;if !valid(pd){return None;}
+  let records=equipped_at(&m,pd)?;if m.word(base+0x188ca48)!=Some(gc)||m.word(base+0x1885b58)!=Some(manager)||m.word(gc+0x30)!=Some(local)||m.word(manager+0x1c+local*4)!=Some(actor)||m.word(actor+0x13c4)!=Some(pd){return None;}Some(records)
+ }
  struct Direct{base:u32}
  impl Memory for Direct{
   fn word(&self,a:u32)->Option<u32>{Some(unsafe{ptr::read_volatile(a as *const u32)})}
@@ -127,8 +145,16 @@ const NATIVE_WEAPON_TYPES:[u8;15]=[0,2,4,6,12,14,11,1,8,7,13,3,5,10,9];
 /// generator's fallback Stats strings and unmapped native IDs stay unknown.
 /// Dual-element weapons retain their first elemental attribute; an elemental
 /// and status pair is preserved independently (e.g. water/sleep dual blades).
+/// Exact native weapon identity; levels are one-based, never inferred from class alone.
+pub fn weapon_node(kind:u16,id:u16,level:u8)->Option<usize>{
+ crate::weapon_data::GAME_WEAPONS.iter().find(|&&(k,i,l,_)|k==kind&&i==id&&l==level).map(|row|row.3)
+}
+pub fn equipped_weapon_node(snapshot:&Snapshot)->Option<usize>{
+ let kind=snapshot.weapon_type?;let native=NATIVE_WEAPON_TYPES.iter().position(|&t|t==kind)?;
+ weapon_node(native as u16,snapshot.weapon_id?,snapshot.weapon_level?)
+}
 pub fn weapon_elements(kind:u16,id:u16,level:u8)->(Option<u8>,Option<u8>){
- let Some(&(_,_,_,node))=crate::weapon_data::GAME_WEAPONS.iter().find(|&&(k,i,l,_)|k==kind&&i==id&&l==level)else{return(None,None);};
+ let Some(node)=weapon_node(kind,id,level)else{return(None,None);};
  let Some(weapon)=crate::weapon_data::WEAPONS.get(node)else{return(None,None);};
  // Affinity is emitted for every exact database match, never for fallback.
  if !weapon.stats.iter().any(|&(key,_)|key=="Affinity"){return(None,None);}
@@ -139,4 +165,11 @@ pub fn weapon_elements(kind:u16,id:u16,level:u8)->(Option<u8>,Option<u8>){
   if (27..=31).contains(&tree){if element==0{element=tree;}}else if status==0{status=tree;}
  }
  (Some(element),Some(status))
+}
+
+/// Hunter equipment box: 100 physical slots per page, ten columns per row.
+/// Empty entries still occupy their original positions; never count just charms.
+pub fn box_location(index:u16,capacity:usize)->Option<(usize,usize,usize,usize)>{
+ let i=usize::from(index);if i>=capacity{return None;}
+ Some((i/100+1,capacity.div_ceil(100),(i%100)/10+1,i%10+1))
 }

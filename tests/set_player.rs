@@ -64,3 +64,27 @@ fn setup()->Fake{let mut m=Fake{bytes:BTreeMap::new(),slots:Some(3),changed:Cell
  }
  let r=UpgradeRace{m:setup(),reads:Cell::new(0)};let mut s=Snapshot::new();assert_eq!(decode(&r,0,&mut s),Err(Status::Changed));assert_eq!((s.weapon_type,s.weapon_id,s.weapon_level,s.element,s.status_element),(None,None,None,None,None));
 }
+
+#[test]
+fn exact_equipped_weapon_node_uses_native_class_id_and_upgrade_level(){
+ let node=weapon_node(3,2,4).expect("owned Lance level exists");
+ assert!(crate::weapon_data::GAME_WEAPONS.contains(&(3,2,4,node)));
+ let mut p=Snapshot::new();p.weapon_type=Some(6);p.weapon_id=Some(2);p.weapon_level=Some(4);assert_eq!(equipped_weapon_node(&p),Some(node));
+ assert_ne!(Some(node),weapon_node(3,2,3));
+ assert_eq!(weapon_node(3,u16::MAX,4),None);
+ assert_eq!(weapon_node(3,2,0),None);
+}
+
+#[test]
+fn village_stars_use_native_unlock_flags_and_unknown_is_not_level_one(){
+ let mut m=setup();assert_eq!(village_stars(&m,0),None);
+ let p=0x0e000000;m.put_word(0x1884c58,p);assert_eq!(village_stars(&m,0),Some(1));
+ for (stars,flag)in [(2,10u32),(6,33),(7,1008),(8,1025),(9,1035),(10,1052)]{let a=p+0x500+flag/8;let v=m.byte(a).unwrap();m.put_byte(a,v|1<<(flag%8));assert_eq!(village_stars(&m,0),Some(stars));}
+}
+
+#[test]fn charm_box_location_uses_physical_slot_and_unlocked_capacity(){
+ assert_eq!(box_location(0,1000),Some((1,10,1,1)));
+ assert_eq!(box_location(257,2000),Some((3,20,6,8)));
+ assert_eq!(box_location(1999,2000),Some((20,20,10,10)));
+ assert_eq!(box_location(1000,1000),None);
+}

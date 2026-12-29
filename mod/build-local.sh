@@ -30,7 +30,15 @@ rustc +nightly --edition 2024 --test ../tests/gather_filter.rs -o ../build/gathe
 rustc +nightly --edition 2024 --test ../tests/gather_zones.rs -o ../build/gather-zones-tests
 ../build/gather-zones-tests
 
-for module in set_focus set_solver set_player set_unlock set_skills set_builder set_saved set_workbench; do
+for module in set_focus set_solver set_player set_unlock set_skills set_sharpness set_owned_combo set_builder set_saved set_workbench; do
+  rustc +nightly --edition 2024 --test "../tests/$module.rs" -o "../build/$module-tests"
+  "../build/$module-tests"
+done
+
+rustc +nightly --edition 2024 --test ../tests/charm_rng.rs -o ../build/charm-rng-tests
+../build/charm-rng-tests
+
+for module in charm_targets charm_search charm_feedback charm_slow hint_tokens; do
   rustc +nightly --edition 2024 --test "../tests/$module.rs" -o "../build/$module-tests"
   "../build/$module-tests"
 done

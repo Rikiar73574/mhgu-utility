@@ -1,8 +1,9 @@
 """Navigate the compiled armor browser and persist a mixed weapon/armor wishlist."""
 import ast,os,re,sys,tempfile,sqlite3
 from pathlib import Path
+from weapon_fixture_data import weapon_source
 ROOT=Path(__file__).resolve().parents[1]
-weapons=(ROOT/'build/generated/weapon_data.rs').read_text()
+weapons=weapon_source(ROOT/'build/generated/weapon_data.rs')
 key=re.search(r'Weapon\{key:(\d+)',weapons)[1]
 with tempfile.TemporaryDirectory(prefix='compendium-armor-') as directory:
     wishlist=Path(directory)/'wishlist.txt';wishlist.write_text(f'{key} 0\n')

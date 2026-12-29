@@ -1,5 +1,6 @@
 from paths import ROOT,DATA,GENERATED,database
 import json,textwrap,sqlite3,collections
+from weapon_data import database_weapon_type
 from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 d=json.loads((DATA/'catalog.json').read_text())
@@ -48,7 +49,7 @@ for r in records:
   verified_levels={recipe['level'] for recipe in r.get('recipes',[])}
   for lv in r['levels']:
    if lv['level'] in verified_levels:continue
-   candidates=weapon_rows[(f"{lv['name']} {lv['level']}",r['type'],lv['attack'])]
+   candidates=weapon_rows[(f"{lv['name']} {lv['level']}",database_weapon_type(r['type']),lv['attack'])]
    if len(candidates)!=1:
     body += ['',f"Lv{lv['level']} recipe unavailable"]
     continue

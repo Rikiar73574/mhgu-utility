@@ -1,12 +1,13 @@
 """Point-only planner uses physical candidates and preserves nested Back navigation."""
 import os,re,sys,tempfile,ast
 from pathlib import Path
+from weapon_fixture_data import weapon_source
 from unicorn import UC_HOOK_CODE
 from unicorn.arm_const import UC_ARM_REG_R0,UC_ARM_REG_LR,UC_ARM_REG_PC
 ROOT=Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory() as d:
- path=Path(d)/'wishlist';line=next(s for s in (ROOT/'build/generated/weapon_data.rs').read_text().splitlines() if s.startswith('Weapon{'))
- point_line=next(s for s in (ROOT/'build/generated/weapon_data.rs').read_text().splitlines() if 'name:"LR Ore Materials",quantity:4,points:true' in s);path.write_text(re.search(r'key:(\d+)',point_line)[1]+' 0\n');os.environ['COMPENDIUM_PREVIEW_WISHLIST']=str(path)
+ path=Path(d)/'wishlist';line=next(s for s in weapon_source(ROOT/'build/generated/weapon_data.rs').splitlines() if s.startswith('Weapon{'))
+ point_line=next(s for s in weapon_source(ROOT/'build/generated/weapon_data.rs').splitlines() if 'name:"LR Ore Materials",quantity:4,points:true' in s);path.write_text(re.search(r'key:(\d+)',point_line)[1]+' 0\n');os.environ['COMPENDIUM_PREVIEW_WISHLIST']=str(path)
  sys.path.insert(0,str(ROOT/'tools'));import preview_app as p
  n=p.ns;put=n['put'];M=n['MAIN'];H=n['HEAP']
  # A complete valid inventory snapshot with no stock, plus town context.

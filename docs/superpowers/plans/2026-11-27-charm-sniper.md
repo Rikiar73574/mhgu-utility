@@ -1,0 +1,12 @@
+# Charm sniper implementation plan
+
+**Goal:** a read-only appraisal overlay with whole-batch forecasts, selected-target tracking, native countdown and controller passthrough.
+**Architecture:** pure Rust RNG/batch and target tracker; a guarded native snapshot reader; a compact drawn overlay using existing Utility artwork/input integration.
+**Constraints:** no automated appraisal or game-state changes; only private-profile runtime testing; never install the diagnostic probe in normal mods.
+
+1. Validate capture and native transaction. Retain ordered `[355,355,355,355,354,354,354,354]` fixture. Trace native 0x58a6a4/0x58d468 appraisal and 0x584848 timer update; instrument generation and wrapper in disposable profile. Assert all outputs and final RNG state, countdown rate, timeout transition and pre-confirmation offset at 30/60 FPS. Store logs under ignored build/charm-rng.
+2. Add tests/charm_rng.rs with native-output fixtures and mode-specific consumed states; observe failure before adding mod/src/charm_rng.rs and charm_tables.rs. Cover duplicate/zero/negative skills, slot boundary, mixed-type full batch. Run `rustc +nightly --edition 2024 --test tests/charm_rng.rs -o build/charm-rng-tests` then the binary.
+3. Add pure tracker tests covering selected state approached, reached, skipped, deadline truncation, and stale snapshot invalidation. Implement bounded search with fixed arrays, no RNG mutation. Validate every forecast in a native generated fixture sweep.
+4. Add mod/src/charm_native.rs guarded reader for reward manager, exact screen state, timer, list and RNG. Validate initial signature and vtable plus lengths, finite timer and supported IDs. Reject native resource changes. Never retain raw object pointers across frames.
+5. Add mod/src/charm_view.rs compact overlay, current/upcoming batches, mouse selection, timer, target status. Route Utility opening only on validated appraisal screen; activate passive input before opening chord can capture controller. Ordinary Utility input capture remains unchanged. Targeted tests in control.rs assert A/directions pass and transition does not leak a held action when returning to normal browser.
+6. Build via `bash mod/build-local.sh`, run targeted pure and ARM input/render tests, then launch only disposable profile with built plugin. Check overlays and native appraisal actual results. Stop validated private PID and verify installed plugin checksum unchanged. Document results and any residual timing limitation; leave release/install separate.

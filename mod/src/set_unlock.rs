@@ -53,11 +53,19 @@ pub fn alternatives(values:impl IntoIterator<Item=Option<bool>>)->Option<bool>{l
 pub fn source_matches(rank:u8,location:u8,monsters:&[u8],quest:usize,source_rank:u8,entity:u16,kind:u8)->bool{
  rank==source_rank&&match kind{0=>entity==u16::from(location),1=>entity<=255&&monsters.contains(&(entity as u8)),2=>entity as usize==quest,_=>false}
 }
+/// Ordinary quest sources for Set Builder equipment searches.
+pub fn weapon_quest_allowed(name:&str)->bool{!name.starts_with("Advanced:")}
 /// A matching source or historical acquisition is positive evidence. The
 /// quest graph omits some shops/trades/combinations, so its negatives cannot
 /// prove an ingredient inaccessible without a separate completeness audit.
 pub fn ingredient_available(source:Option<bool>,acquired:Option<bool>)->Option<bool>{
  if source==Some(true)||acquired==Some(true){Some(true)}else{None}
+}
+
+/// Past acquisition cannot bypass an explicitly excluded quest route.
+/// A confirmed ordinary route still wins, even for shared drops.
+pub fn filtered_ingredient(source:Option<bool>,excluded:bool,acquired:Option<bool>)->Option<bool>{
+ if excluded && source==Some(false){Some(false)}else{ingredient_available(source,acquired)}
 }
 
 /// Scenario source coverage only. Hub levels 8..11 mean G1..G4;
@@ -91,12 +99,12 @@ pub fn armor_rank_allowed(rarity:u8,hr:Option<u16>,hub_override:u8)->bool{
  if hub_override==255{hr.is_some_and(|hr|hr>=8)}else{(8..=11).contains(&hub_override)}
 }
 
-#[cfg(not(test))]mod live{
+#[cfg(all(not(test),not(feature="ui-preview")))]mod live{
  use super::*;use core::{cell::UnsafeCell,mem,ptr};use crate::{quest,quest_data,set_data};
  const ITEMS:usize=4096;
- struct State{valid:bool,plan:bool,village:u8,guild:u8,save:u32,gc:u32,actor:u32,progress:usize,materials:[Option<bool>;ITEMS]}
+ struct State{valid:bool,plan:bool,village:u8,guild:u8,save:u32,gc:u32,actor:u32,progress:usize,materials:[Option<bool>;ITEMS],exclude_advanced:bool,excluded:[bool;ITEMS]}
  struct Local(UnsafeCell<State>);unsafe impl Sync for Local{}
- static STATE:Local=Local(UnsafeCell::new(State{valid:false,plan:false,village:0,guild:0,save:0,gc:0,actor:0,progress:0,materials:[None;ITEMS]}));
+ static STATE:Local=Local(UnsafeCell::new(State{valid:false,plan:false,village:0,guild:0,save:0,gc:0,actor:0,progress:0,materials:[None;ITEMS],exclude_advanced:true,excluded:[false;ITEMS]}));
  struct Direct;impl Memory for Direct{fn word(&self,a:u32)->Option<u32>{Some(word(a))}fn byte(&self,a:u32)->Option<u8>{Some(byte(a))}}
  fn word(p:u32)->u32{unsafe{ptr::read_volatile(p as *const u32)}}fn byte(p:u32)->u8{unsafe{ptr::read_volatile(p as *const u8)}}
  fn identity()->Option<(u32,u32,u32)>{
@@ -111,7 +119,7 @@ pub fn armor_rank_allowed(rarity:u8,hr:Option<u16>,hub_override:u8)->bool{
  /// Guard for a prepared cache; false after departure/character replacement.
  pub fn ready()->bool{unsafe{let s=&*STATE.0.get();s.valid&&identity()==Some((s.save,s.gc,s.actor))}}
  pub fn begin()->bool{unsafe{
-  let s=&mut*STATE.0.get();s.valid=false;s.plan=false;s.progress=0;s.materials.fill(None);
+  let s=&mut*STATE.0.get();s.valid=false;s.plan=false;s.progress=0;s.materials.fill(None);s.excluded.fill(false);s.exclude_advanced=crate::set_saved::preferences().exclude_advanced;
   let Some((save,gc,actor))=identity()else{return false;};s.save=save;s.gc=gc;s.actor=actor;
   for source in quest_data::SOURCES{if let Some(v)=s.materials.get_mut(source.item as usize){*v=Some(false);}}
   s.valid=true;true
@@ -136,10 +144,12 @@ pub fn armor_rank_allowed(rarity:u8,hr:Option<u16>,hub_override:u8)->bool{
   let s=&mut*STATE.0.get();
   for i in s.progress..(s.progress+16).min(quest_data::QUESTS.len()){
    let q=&quest_data::QUESTS[i];let override_value=if s.plan{quest_override(q.hub,q.rank,q.stars,s.village,s.guild)}else{None};let tier_value=if override_value.is_some(){Some(true)}else{tier(q.hub,q.stars)};let available=if let Some(value)=override_value{Some(value)}else if tier_value!=Some(true){tier_value}else{let f:unsafe extern "C" fn(u32,u32,u32)->u32=mem::transmute((forge::mem::text_addr()+0x54af8c)as usize);if f(q.id,255,0)&255==1{eligible(q,s.actor)}else{Some(false)}};
+   let excluded=s.exclude_advanced&&!weapon_quest_allowed(q.name);
    if available!=Some(false){for source in quest_data::SOURCES{
     // Same exact monster/gather/reward rank matching as quest::covers,
     // applied once per source rather than repeating its per-item scan.
     if !source_matches(q.rank,q.loc,q.monsters,i,source.rank,source.entity,source.kind){continue;}
+    if excluded{if let Some(flag)=s.excluded.get_mut(source.item as usize){*flag=true;}continue;}
     if let Some(v)=s.materials.get_mut(source.item as usize){if available==Some(true){*v=Some(true);}else if *v!=Some(true){*v=None;}}
    }}s.progress=i+1;
   }s.progress==quest_data::QUESTS.len()
@@ -156,7 +166,7 @@ pub fn armor_rank_allowed(rarity:u8,hr:Option<u16>,hub_override:u8)->bool{
   // stock counts; this evidence cannot override a false recipe gate.
   let ids=crate::weapon_data::GAME_ITEMS;let native=ids.binary_search_by_key(&item,|r|r.0).ok().and_then(|i|ids.get(i)).map(|r|r.1);
   let acquired=native.and_then(|native|{let p=word(forge::mem::text_addr()+0x18583a8);if !valid(p)||native>=4096{None}else{bit(&Direct,p+0x9c,u32::from(native))}});
-  ingredient_available(v,acquired)
+  filtered_ingredient(v,s.excluded.get(item as usize).copied().unwrap_or(false),acquired)
  }}
  fn planned_material(item:u16)->Option<bool>{unsafe{
   if item>=quest::POINT_BASE{return alternatives(quest::point_group(item,quest_data::POINT_GROUPS)?.members.iter().map(|&(member,_)|planned_material(member)));}
@@ -168,6 +178,11 @@ pub fn armor_rank_allowed(rarity:u8,hr:Option<u16>,hub_override:u8)->bool{
   recipe_available(gate(&Direct,forge::mem::text_addr(),g),&ids[..materials.len()],material)
  }
  fn prepared()->bool{ready()&&unsafe{(*STATE.0.get()).progress==quest_data::QUESTS.len()}}
+ /// Quest-source reachability only: no remembered recipe, past acquisition or stock fallback.
+ pub fn weapon_material(item:u16)->Option<bool>{
+  if !prepared(){return None;}
+  planned_material(item)
+ }
  pub fn decoration(native:u16)->Option<bool>{
   if !prepared(){return None;}let deco=set_data::DECO.iter().find(|d|d.native==native)?;
   alternatives(set_data::RECIPES[deco.recipe as usize..deco.recipe as usize+deco.recipe_count as usize].iter().map(|r|recipe(r.gate,&set_data::MATERIALS[r.material as usize..r.material as usize+r.material_count as usize])))
@@ -194,4 +209,6 @@ pub fn armor_rank_allowed(rarity:u8,hr:Option<u16>,hub_override:u8)->bool{
   }))
  }
 }
-#[cfg(not(test))]pub use live::*;
+#[cfg(all(not(test),not(feature="ui-preview")))]pub use live::*;
+#[cfg(feature="ui-preview")]#[path="set_preview_unlock.rs"]mod preview;
+#[cfg(feature="ui-preview")]pub use preview::*;
