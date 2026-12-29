@@ -5,7 +5,7 @@ from pathlib import Path
 import ast,hashlib,json,os,re,subprocess
 ROOT=Path(__file__).resolve().parents[2]
 def shared_sources():
- modules=['set_weapons','ui_font','set_equipped','set_solver','set_focus','set_skills','set_efr','set_offense','set_workbench','set_saved','editor','skill_text','hint_tokens','search','ui_art']
+ modules=['ui_theme','set_weapons','ui_font','set_equipped','set_solver','set_focus','set_skills','set_efr','set_offense','set_workbench','set_saved','editor','skill_text','hint_tokens','search','ui_art']
  return '\n'.join(f'#[path={json.dumps(str(ROOT/"mod/src"/(name+".rs")))}] mod {name};' for name in modules)+f'\nmod set_builder;\nmod view; // set_builder_view is included directly by view\n'
 def prepare(snapshot,profile):
  src=ROOT/'mod/src';out=profile/'native';out.mkdir(exist_ok=True)
@@ -25,9 +25,9 @@ def prepare(snapshot,profile):
  view=(src/'view.rs').read_text();canvas=view[view.index('use super::{Ui,Text,catalog,world};'):view.index('pub(super) fn draw(u:&mut Ui)')]
  tail=view[view.index('fn skill_effect('):view.index('fn armor_set_overview(')]
  (out/'view.rs').write_text(f'#[path={json.dumps(str(src/"set_builder_view.rs"))}]mod workbench;\n'+canvas+view[view.index('fn keyboard('):view.index('fn items(')]+tail+'''\npub fn render(u:&mut Ui,point:Option<(f32,f32)>){let c=Canvas{desktop:u.desktop,d:imgui::DrawList::foreground(),f:core::ptr::null_mut(),s:1.6,x:0.0,y:0.0,click:point,action:Cell::new(Action::None)};workbench::draw(&c,u);}\n''')
- game=(src/'game_ui.rs').read_text();game='use forge::{imgui,sys::imgui::ImVec2};use super::game_ui_data as data;\n'+game[game.index('fn tint('):]
+ game=(src/'game_ui.rs').read_text();game='use forge::{imgui,sys::imgui::{self as sys,ImVec2}};use super::game_ui_data as data;\n'+game[game.index('fn tint('):]
  game+='\npub fn font()->*mut forge::sys::imgui::ImFont{core::ptr::null_mut()}\npub fn text(_: &imgui::DrawList,_:*mut forge::sys::imgui::ImFont,size:f32,p:ImVec2,c:u32,t:&str){crate::record_text(p.x,p.y-size*crate::ui_font::TOP,size*crate::ui_font::SCALE*2048.0/2789.0,c,t);}\n'
- game+='\nfn heading_text(_: &imgui::DrawList,size:f32,p:ImVec2,t:&str){crate::record_text(p.x,p.y-size*crate::ui_font::heading::TOP,size*crate::ui_font::heading::SCALE*1000.0/1362.0,0xff8fc8e3,t); }\n'
+ game+='\nfn heading_text(_: &imgui::DrawList,size:f32,p:ImVec2,t:&str){crate::record_heading(p.x,p.y-size*0.1875,size*1.5,crate::ui_theme::GOLD,t); }\n'
  game+='\npub fn width(size:f32,text:&str)->f32{english_width(size,text)}\npub fn heading_width(size:f32,text:&str)->f32{english_heading_width(size,text)}\n'
  (out/'game_ui.rs').write_text(game)
  player=(src/'set_player.rs').read_text().split('/// Reads may fail;')[0]

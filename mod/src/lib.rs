@@ -1,5 +1,6 @@
 #![no_std]
 mod localization;mod language;
+mod ui_theme;mod item_layout;mod tree_layout;mod tree_outline;
 #[path="../../compat/mapassist-guard/src/runtime.rs"]mod mapassist_guard;
 mod charm_slow;mod charm_panel;mod charm_feedback;mod charm_rng;mod charm_native;mod charm_sniper;mod charm_targets;mod charm_search;mod charm_config;
 mod gather;mod gather_map;mod gather_filter;mod gather_menu;mod gather_zones;mod start_menu;
@@ -18,9 +19,9 @@ struct Text{bytes:[u8;256],len:usize}
 impl Text{fn new()->Self{Self{bytes:[0;256],len:0}}fn str(&self)->&str{core::str::from_utf8(&self.bytes[..self.len]).unwrap_or("")}}
 impl Write for Text{fn write_str(&mut self,s:&str)->fmt::Result{let mut n=s.len().min(256-self.len);while !s.is_char_boundary(n){n-=1;}self.bytes[self.len..self.len+n].copy_from_slice(&s.as_bytes()[..n]);self.len+=n;Ok(())}}
 #[unsafe(no_mangle)]pub extern "C" fn forge_onLoad(p:*mut forge::sys::init::PluginInitParams){unsafe{(*p).required_version=forge::REQUIRED_VERSION;let n=b"MHGU Utility\0";core::ptr::copy_nonoverlapping(n.as_ptr(),(p as *mut u8).add(6),n.len());}}
-#[unsafe(no_mangle)]pub extern "C" fn forge_onInit(){let _=forge::log::init();if input::install(){charm_native::install();charm_panel::install();native_hint::install();armor_preview::install();gather_map::install();start_menu::install();forge::log::prelude::info!("MHGU Utility 0.3 ready: Items / Weapons / Armor / Wishlist / Quest routes");}else{forge::log::prelude::error!("MHGU Utility disabled: HID imports incompatible");}}
+#[unsafe(no_mangle)]pub extern "C" fn forge_onInit(){let _=forge::log::init();if input::install(){charm_native::install();charm_panel::install();native_hint::install();armor_preview::install();gather_map::install();forge::log::prelude::info!("MHGU Utility 0.3 ready: Items / Weapons / Armor / Wishlist / Quest routes");}else{forge::log::prelude::error!("MHGU Utility disabled: input initialization failed");}}
 // Recomp completes every plugin initializer before the first update callback.
-#[unsafe(no_mangle)]pub extern "C" fn forge_onUpdate(_dt:f32){smithy::init_after_plugins();mapassist_guard::mapassist_guard_tick(_dt);if input::ready(){charm_targets::tick(_dt);}}
+#[unsafe(no_mangle)]pub extern "C" fn forge_onUpdate(_dt:f32){smithy::init_after_plugins();mapassist_guard::mapassist_guard_tick(_dt);if input::ready(){start_menu::install();charm_targets::tick(_dt);}}
 fn query_match(s:&str,u:&Ui)->bool{language::matches(s,core::str::from_utf8(&u.query[..u.len]).unwrap_or(""))}
 
 fn location_available(id:usize,rank:u8)->bool{
@@ -54,9 +55,9 @@ fn back(u:&mut Ui){if u.pc_search{u.pc_search=false;}else if u.typing{u.typing=f
 fn activate(u:&mut Ui){
  if u.tab==5&&!u.builder{set_workbench::enter(5);set_builder::open(u);return;}
  if u.builder&&u.detail==usize::MAX{if u.count>0{set_builder::toggle(u.results[u.selected]as usize);}return;}
- if u.count>0{let id=u.results[u.selected] as usize;match u.tab{4=>{if u.armor_slot==-1&&u.len==0{u.armor_slot=if id==0{-2}else{id as i16-1};u.selected=0;u.dirty=true;}else{let overview=u.armor_slot==-2;enter(u,catalog::ENTRIES.len()+id);u.armor_overview=overview;}},3=>{wishlist::open_material(u);},0=>if u.item_category<0&&u.len==0{u.item_category=id as i16;u.selected=0;u.dirty=true;}else{enter(u,id);},1=>if u.weapon<0{u.weapon=id as i16;u.len=0;u.selected=0;u.dirty=true;}else{enter(u,world::TREE[id].entry as usize);u.detail_node=id;},_=>if u.location<0{u.location=id as i16;u.zone=0;u.selected=0;u.dirty=true;}else{let r=&world::GATHER[id];if r.entry!=65535{enter(u,r.entry as usize);}}}}
+ if u.count>0{let id=u.results[u.selected] as usize;match u.tab{4=>{if u.armor_slot==-1&&u.len==0{u.armor_slot=if id==0{-2}else{id as i16-1};u.selected=0;u.dirty=true;}else{let overview=u.armor_slot==-2;enter(u,catalog::ENTRIES.len()+id);u.armor_overview=overview;}},3=>{wishlist::open_material(u);},0=>if u.item_category<0&&u.len==0{u.item_category=id as i16;u.selected=0;u.dirty=true;}else{enter(u,id);},1=>if u.weapon<0{u.weapon=id as i16;u.len=0;u.selected=0;u.dirty=true;}else{tree_outline::prepare(u);let recipe=tree_outline::recipe();enter(u,world::TREE[id].entry as usize);u.detail_node=id;u.recipe=recipe.min(weapon_data::WEAPONS[id].recipes.len().saturating_sub(1));},_=>if u.location<0{u.location=id as i16;u.zone=0;u.selected=0;u.dirty=true;}else{let r=&world::GATHER[id];if r.entry!=65535{enter(u,r.entry as usize);}}}}
 }
-#[forge::imgui_render]fn settings(){if !imgui::tree_node(c"MHGU Utility###mhgu-utility"){return;}let u=unsafe{&mut*UI.0.get()};imgui::slider_int(c"Interface size (%)",&mut u.scale,85,115,forge::sys::imgui::ImGuiSliderFlags::None);settings::load();let mut prowler=settings::include_prowler();if imgui::checkbox(c"Include Prowler quests",&mut prowler)&&settings::set_include_prowler(prowler)&&u.planner{quest::start();}if settings::failed(){imgui::text("Could not save MHGU Utility settings. See log.txt.");}imgui::text(if input::ready(){"Start + D-pad Left. Xbox B selects; A goes back. Game continues while open."}else{"Disabled: incompatible HID imports. Check log.txt."});imgui::tree_pop();}
+#[forge::imgui_render]fn settings(){if !imgui::tree_node(c"MHGU Utility###mhgu-utility"){return;}let u=unsafe{&mut*UI.0.get()};imgui::slider_int(c"Interface size (%)",&mut u.scale,85,115,forge::sys::imgui::ImGuiSliderFlags::None);settings::load();let mut prowler=settings::include_prowler();if imgui::checkbox(c"Include Prowler quests",&mut prowler)&&settings::set_include_prowler(prowler)&&u.planner{quest::start();}if settings::failed(){imgui::text("Could not save MHGU Utility settings. See log.txt.");}imgui::text(if input::ready(){"Start + D-pad Left. Xbox B selects; A goes back. Game continues while open."}else{"Disabled: input initialization failed. Check log.txt."});imgui::tree_pop();}
 #[forge::imgui_free_render]fn render(){
  armor_preview::clear();
  let u=unsafe{&mut *UI.0.get()};let mut b=0u32;
@@ -93,7 +94,7 @@ fn activate(u:&mut Ui){
  }else{
   if !u.builder&&p&((1<<6)|(1<<7))!=0{let tab=if p&(1<<7)!=0{(u.tab+1)%7}else{(u.tab+6)%7};desktop::apply(u,desktop::Action::Tab(tab as usize));p&=!((1<<6)|(1<<7));}
   if u.tab==4&&!u.builder&&u.detail==usize::MAX{if p&(1<<2)!=0{desktop::apply(u,desktop::Action::ArmorFilter(false));}if p&(1<<4)!=0{desktop::apply(u,desktop::Action::ArmorFilter(true));}if p&(1<<9)!=0{u.armor_rank=(u.armor_rank+2)%4-1;u.selected=0;u.dirty=true;}if p&(1<<8)!=0{u.armor_rank=(u.armor_rank+4)%4-1;u.selected=0;u.dirty=true;}}
-  if u.tab==2&&!weapon::active(u){if p&(1<<9)!=0{desktop::apply(u,desktop::Action::Rank((u.rank as usize+1)%3));}if p&(1<<8)!=0{desktop::apply(u,desktop::Action::Rank((u.rank as usize+2)%3));}}
+  if u.tab==2&&!weapon::active(u)&&!item::active(u){if p&(1<<9)!=0{desktop::apply(u,desktop::Action::Rank((u.rank as usize+1)%3));}if p&(1<<8)!=0{desktop::apply(u,desktop::Action::Rank((u.rank as usize+2)%3));}}
   if u.tab==6&&!u.builder{charm_config::input(p);}
   else if u.builder&&u.detail==usize::MAX{if !set_workbench::input(u,p){set_builder::input(u,p);}}
   else if weapon::active(u){if p&(1<<5)!=0{wishlist::toggle(u.detail_node,u.recipe);u.dirty=true;}weapon::input(u,p);}

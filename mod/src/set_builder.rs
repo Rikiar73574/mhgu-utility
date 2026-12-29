@@ -543,7 +543,8 @@ fn start_focus(s:&mut State,task:usize){s.focus_task=task;s.focus=if task>0&&tas
 fn advance_focus(s:&mut State){if s.focus_task<s.focus_count+2{start_focus(s,s.focus_task+1);}else if s.owned_seed||s.verified_seed{expand_owned_seed(s);}else{s.phase=Phase::Complete;s.status=if s.count==0{"Search complete: no matching build."}else if s.goal_count==0&&s.offense.is_some(){"Search complete. Ranked by equipped-weapon damage."}else{"Search complete. Ranked by activated skills."};}}
 
 pub fn tick(){
- #[cfg(not(test))]let now=forge::imgui::get_time();
+ // ImGui caps DeltaTime at 100 ms. Use monotonic time even on slow frames.
+ #[cfg(not(test))]let now=scheduling_ticks() as f64 / 19_200_000.0;
  #[cfg(test)]let now=0.0;
  tick_at(now);
 }

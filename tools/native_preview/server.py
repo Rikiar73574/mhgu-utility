@@ -19,7 +19,7 @@ def main():
   def do_GET(self):
    route=self.path.split('?')[0]
    if route=='/':self.reply(200,(ROOT/'tools/native_preview/app.html').read_bytes(),'text/html; charset=utf-8')
-   elif route=='/heading.ttf':self.reply(200,(ROOT/'assets/fonts/UtilityHeading.ttf').read_bytes(),'font/ttf')
+   elif route=='/heading.ttf':self.reply(200,(ROOT/'build/data/game-ui/native.ttf').read_bytes(),'font/ttf')
    elif route=='/native.ttf':self.reply(200,(ROOT/'assets/fonts/UtilityUI.ttf').read_bytes(),'font/ttf')
    elif route=='/frame':
     after=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('after',[''])[0]

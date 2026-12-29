@@ -8,6 +8,7 @@ static OPEN:AtomicBool=AtomicBool::new(false);
 #[repr(C)]struct Hook([u32;19]);
 static mut HOOKS:[Hook;4]=[const{Hook([0;19])};4];
 static mut ORIGINAL:[u32;4]=[0;4];
+static mut INITIALIZED:bool=false;
 unsafe extern "C"{#[link_name="forge_hook_create"]fn create(out:*mut Hook,target:u32,detour:u32,original:*mut u32)->*mut Hook;}
 fn label()->u32{c"MHGU Utility".as_ptr()as u32}
 fn valid(p:u32)->bool{(0x08000000..0xa7ff0000).contains(&p)&&p&3==0}
@@ -67,10 +68,16 @@ pub fn take_open()->bool{compendium_start_take_open()}
  let original:unsafe extern "C" fn(u32)->u32=mem::transmute(ORIGINAL[3]);original(p)
 }}
 pub fn install(){unsafe{
+ // Wishfinder requires the stock shared action entry during its onInit.
+ // All initializers have finished when our first update chains around it.
+ if INITIALIZED{return;}INITIALIZED=true;
  let base=forge::mem::text_addr();
  let entries=[(0x677b48,0xe92d48f0,compendium_start_ctor as *const ()as u32),(0x677d0c,0xe92d47f0,compendium_start_init as *const ()as u32),(0x678e80,0xe92d4bf0,compendium_start_fill as *const ()as u32),(0x677ee0,0xe92d4830,compendium_start_action as *const ()as u32)];
- // Refuse foreign hooks or another game version before installing any hook.
- if entries.iter().any(|&(at,word,_)|ptr::read_unaligned((base+at)as *const u32)!=word){return;}
+ // Only the shared action accepts a Forge jump; its untouched body must match.
+ let action=base+0x677ee0;let first=read(action,0);let second=read(action,4);
+ let entry=(first==0xe92d4830&&second==0xe24dd008)||(first==0xe51ff004&&second!=0&&second&3==0);
+ if !entry||read(action,8)!=0xe1a05000||read(action,12)!=0xe3a04002{return;}
+ if entries[..3].iter().any(|&(at,word,_)|ptr::read_unaligned((base+at)as *const u32)!=word){return;}
  // Static leaf routines and allocator layout are part of this compatibility gate.
  if read(base+0x54ee34,0)!=0xe1c011b4||read(base+0x54f9f0,0)!=0xe12fff1e||read(base+0x7aa47c,0)!=0xe59f1010{return;}
  // Install the allocating constructor last. A failed dependency leaves every

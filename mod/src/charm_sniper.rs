@@ -92,9 +92,10 @@ pub fn draw_result(dt:f32,click:Option<(f32,f32)>){
  Outcome::Mismatch=>{let _=write!(t,"Result differed at the selected RNG state — prediction mismatch");},
  Outcome::Unknown=>{let _=write!(t,"Could not verify this appraisal — timing unknown");}}
  let io=imgui::get_io();let scale=(io.DisplaySize.y/1080.0).min(io.DisplaySize.x/1600.0).clamp(0.20,2.5);let x=18.0*scale;let y=io.DisplaySize.y*0.48;let d=imgui::DrawList::foreground();
- d.add_rect_filled(ImVec2{x,y},ImVec2{x:x+740.0*scale,y:y+100.0*scale},0xf5191713,2.0);
- crate::game_ui::text(&d,crate::game_ui::font(),18.0*scale,ImVec2{x:x+12.0*scale,y:y+18.0*scale},0xff46d8f2,t.str());
- crate::game_ui::text(&d,crate::game_ui::font(),15.0*scale,ImVec2{x:x+12.0*scale,y:y+58.0*scale},0xffe7e4df,"Compared with actual appraised charms. Controller remains with the game.");
+ crate::game_ui::background(&d,[x,y,740.0*scale,100.0*scale],[12.0,12.0,72.0,70.0]);
+ crate::game_ui::frame(&d,0,[x,y,740.0*scale,100.0*scale],u32::MAX,scale);
+ crate::game_ui::text(&d,crate::game_ui::font(),18.0*scale,ImVec2{x:x+12.0*scale,y:y+18.0*scale},crate::ui_theme::GOLD,t.str());
+ crate::game_ui::text(&d,crate::game_ui::font(),15.0*scale,ImVec2{x:x+12.0*scale,y:y+58.0*scale},crate::ui_theme::TEXT,"Compared with actual appraised charms. Controller remains with the game.");
  crate::game_ui::text(&d,crate::game_ui::font(),22.0*scale,ImVec2{x:x+705.0*scale,y:y+8.0*scale},0xffe7e4df,"X");
  if click.is_some_and(|(mx,my)|mx>=x+700.0*scale&&mx<x+740.0*scale&&my>=y&&my<y+40.0*scale)||!crate::input::open()||s.result_seconds==0.0{s.result_seconds=0.0;s.owner=0;crate::input::close();}
 }

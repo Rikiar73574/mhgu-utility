@@ -15,19 +15,20 @@ fn action_button(c:&Canvas,x:f32,y:f32,w:f32,label:&str,cmd:u8,index:usize,key:u
 fn profile(c:&Canvas){let p=player::snapshot();let mut village=Text::new();if let Some(n)=p.village_stars{let _=write!(village,"{}",n);}else{let _=write!(village,"?");}let mut line=Text::new();let _=write!(line,"{}  -  HR {}  -  Village {}  -  {} Charms",if p.hunter==Some(1){"GN"}else{"BL"},p.hr.unwrap_or(0),village.str(),p.charm_count);c.text(700.0,73.0,line.str(),GOLD,15.0);}
 
 pub(super)fn draw(c:&Canvas,u:&mut Ui){
- c.rect(0.0,0.0,1280.0,800.0,BG);c.frame(0,0.0,0.0,1280.0,800.0,u32::MAX);
- let p=c.v(8.0,6.0);crate::game_ui::title(&c.d,[p.x,p.y,1264.0*c.s,39.0*c.s]);
- c.heading(25.0,14.0,"Set Builder",22.0);let back=prompt(c,2,1150.0,11.0);c.text(1150.0+back,17.0,"Back",MUTED,15.0);c.hit(1144.0,5.0,100.0,35.0,Action::Back);
+ c.background(0.0,0.0,1280.0,800.0);c.frame(0,0.0,0.0,1280.0,800.0,u32::MAX);
+ c.band(7.0,5.0,1266.0,46.0);c.logo(1231.0,11.0,30.0);
  let screen=bench::state().nav.screen;let active=match screen{Screen::Search=>0,Screen::Settings=>1,_=>2};
- if !c.desktop{prompt(c,4,28.0,68.0);}prompt(c,5,650.0,68.0);
- for(i,name)in["Search","Settings","Saved builds"].iter().enumerate(){button(c,65.0+i as f32*192.0,63.0,178.0,name,0,i,i==active);}
+ if !c.desktop{prompt(c,4,22.0,15.0);}let mut x=if c.desktop{22.0}else{62.0};
+ for(i,name)in["Search","Settings","Saved builds"].iter().enumerate(){let width=crate::game_ui::width(17.0,name)+28.0;let rect=[x,10.0,width,32.0];if i==active{c.rect(x,10.0,width,32.0,0xff2c2167);c.frame(1,x,10.0,width,32.0,GOLD);}c.centered(rect,name,if i==active{GOLD}else{TEXT},17.0);c.hit(x,10.0,width,32.0,Action::Workbench(0,i));x+=width+12.0;}
+ if !c.desktop{prompt(c,5,x,15.0);}let back=prompt(c,2,1110.0,15.0);c.text(1110.0+back,19.0,"Back",TEXT,15.0);c.hit(1104.0,9.0,108.0,34.0,Action::Back);
+ c.heading(32.0,68.0,"Set Builder",22.0);
  profile(c);c.line(20.0,111.0,1260.0,111.0,EDGE);c.clip(20.0,114.0,1240.0,630.0);
  if bench::state().nav.renaming{name_editor(c,u);}
  else if let Some(id)=builder::state().effect{effect(c,id);}
  else if bench::state().comparing{comparison(c);}
  else if bench::state().nav.dropdown.is_some(){settings(c);}
  else{match screen{Screen::Settings=>settings(c),Screen::Saved=>saved(c),Screen::Search|Screen::SavedDetail=>{if builder::state().show_results{result(c);}else if u.typing{keyboard(c,u);}else{choose(c,u);}}}}
- c.endclip();desktop::apply(u,c.action.get());
+ c.endclip();c.band(7.0,755.0,1266.0,38.0);c.hint(28.0,766.0,"B: select / details     A: back     LB / RB: page     Y: search / pause",TEXT,15.0);desktop::apply(u,c.action.get());
 }
 
 fn choose(c:&Canvas,u:&Ui){
