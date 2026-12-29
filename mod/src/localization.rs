@@ -50,10 +50,46 @@ impl Translator {
  }
 }
 
-pub fn matches(name:&str,query:&str)->bool {
- if query.is_empty(){return true;}
- fn normalized(s:&str)->String{s.chars().filter(|c|c.is_alphanumeric()).flat_map(char::to_lowercase).collect()}
- normalized(name).contains(&normalized(query))
+fn normalized(text: &str) -> impl Iterator<Item = char> + Clone + '_ {
+    text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase)
+}
+
+fn ascii_search_bytes(text: &str, bytes: &mut [u8]) -> usize {
+    let mut len = 0;
+    for byte in text.bytes().filter(u8::is_ascii_alphanumeric) {
+        bytes[len] = byte.to_ascii_lowercase();
+        len += 1;
+    }
+    len
+}
+
+pub fn matches(name: &str, query: &str) -> bool {
+    // Short ASCII terms make up most catalog lookups. Keep the UTF-8 matcher
+    // for other languages and preserve the full text for longer inputs.
+    let mut needle = [0; 64];
+    let mut haystack = [0; 256];
+    if query.len() <= needle.len() && name.len() <= haystack.len()
+        && query.is_ascii() && name.is_ascii()
+    {
+        let query_len = ascii_search_bytes(query, &mut needle);
+        if query_len == 0 { return true; }
+        let name_len = ascii_search_bytes(name, &mut haystack);
+        return haystack[..name_len].windows(query_len).any(|part| part == &needle[..query_len]);
+    }
+
+    let mut query = normalized(query);
+    let Some(first) = query.next() else { return true };
+    // Search runs across the catalog on every edited character.
+    let mut name = normalized(name);
+    while let Some(current) = name.next() {
+        if current == first {
+            let mut rest = name.clone();
+            if query.clone().all(|expected| rest.next() == Some(expected)) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 pub fn korean(text:&str,map:&[u16])->String {

@@ -5,7 +5,29 @@ pub extern "C" fn compendium_sprite_preview(id:u32,x:f32,y:f32,w:f32,h:f32){
  let Some(&tint)=super::ui_pixels::TINT.get(id as usize)else{return;};
  #[cfg(target_arch="arm")]
  if atlas::draw(source as usize,tint,[x,y,w,h]){return;}
- if let Some(p)=super::ui_pixels::SPRITES.get(source as usize){let d=imgui::DrawList::foreground();for &(px,py,pw,color) in p.runs{let channel=|shift:u32,mask:u32|(((((color>>shift)&255)*((tint>>shift)&255)+127)/255)&mask)<<shift;let color=(color&0xff000000)|channel(0,248)|channel(8,252)|channel(16,248);d.add_rect_filled(ImVec2{x:x+px as f32*w/p.size,y:y+py as f32*h/p.size},ImVec2{x:x+(px+pw)as f32*w/p.size,y:y+(py+1)as f32*h/p.size},color,0.0);}}
+ let Some(sprite) = super::ui_pixels::SPRITES.get(source as usize) else { return };
+ let draw = imgui::DrawList::foreground();
+ let scale_x = w / sprite.size;
+ let scale_y = h / sprite.size;
+ for &(px, py, width, color) in sprite.runs {
+  let left = ImVec2 { x: x + f32::from(px) * scale_x, y: y + f32::from(py) * scale_y };
+  let right = ImVec2 {
+   x: x + f32::from(px + width) * scale_x,
+   y: y + f32::from(py + 1) * scale_y,
+  };
+  draw.add_rect_filled(left, right, tint_run(color, tint), 0.0);
+ }
+}
+
+fn tint_run(color: u32, tint: u32) -> u32 {
+ if tint == 0x00ff_ffff { return color & 0xfff8_fcf8; }
+ let channel = |shift: u32, mask: u32| {
+  let product: u32 = ((color >> shift) & 255) * ((tint >> shift) & 255);
+  // Round division by 255 exactly for two 8-bit channels without an ARM division call.
+  let rounded = product + 128;
+  (((rounded + (rounded >> 8)) >> 8) & mask) << shift
+ };
+ (color & 0xff00_0000) | channel(0, 248) | channel(8, 252) | channel(16, 248)
 }
 
 // Utility draws from the ImGui thread only. Keep registered textures alive for
